@@ -95,14 +95,7 @@
   }
   .lamp-off{background:var(--edge);box-shadow:none}
 
-  .rule{display:flex;height:8px;border-radius:4px;overflow:hidden}
-  .rule span{flex:1}
-  .rule-1{background:var(--red)}
-  .rule-2{background:var(--orange)}
-  .rule-3{background:var(--mustard)}
-  .rule-4{background:var(--green)}
-  .rule-5{background:var(--teal)}
-  .rule-6{background:var(--blue)}
+  .rule{height:8px;border-radius:4px;background:var(--red)}
 
   /* ── machine row ── */
   .machine{display:grid;grid-template-columns:1fr 1fr;gap:10px;min-height:0}
@@ -314,10 +307,7 @@
     <span class="lamp lamp-off" id="lamp"></span>
   </header>
 
-  <div class="rule" aria-hidden="true">
-    <span class="rule-1"></span><span class="rule-2"></span><span class="rule-3"></span>
-    <span class="rule-4"></span><span class="rule-5"></span><span class="rule-6"></span>
-  </div>
+  <div class="rule" id="rule" aria-hidden="true"></div>
 
   <section class="machine">
     <div class="instr">
@@ -603,6 +593,33 @@ function setArcs(id, pct){
   anim[id].target = Math.max(0, Math.min(100, pct));
 }
 
+var DAY_STOPS = ["red","orange","mustard","green","teal","blue","violet","black"];
+var DAY_START_H = 10;
+var ruleEl = document.getElementById("rule");
+var ruleShown = null;
+
+function stopColor(name){
+  if (name === "black") return [0, 0, 0];
+  if (name === "violet") return lerp(COLOR_DAY.purple, COLOR_NIGHT.purple, night.shown);
+  return P[name];
+}
+
+function dayColor(nowMs){
+  var d = new Date(nowMs);
+  var h = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+  var pos = ((h - DAY_START_H + 24) % 24) / (24 / DAY_STOPS.length);
+  var i = Math.floor(pos);
+  var next = (i + 1) % DAY_STOPS.length;
+  return lerp(stopColor(DAY_STOPS[i]), stopColor(DAY_STOPS[next]), pos - i);
+}
+
+function paintRule(nowMs){
+  var c = rgb(dayColor(nowMs));
+  if (c === ruleShown) return;
+  ruleEl.style.background = c;
+  ruleShown = c;
+}
+
 function frame(){
   Object.keys(anim).forEach(function(id){
     var a = anim[id];
@@ -617,6 +634,7 @@ function frame(){
   night.shown = stillMotion ? night.target
                             : night.shown + (night.target - night.shown) * 0.06;
   applyPalette(night.shown);
+  paintRule(Date.now());
 
   requestAnimationFrame(frame);
 }
