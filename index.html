@@ -125,21 +125,28 @@
   .instr-sub b{color:var(--text);font-weight:500}
 
   /* ── accounts row ──
-     One column per account up to --cols (written from config.json), then the
-     row wraps. With a single account its card simply takes the whole width. */
+     Every account gets a column on one row - --cols is written from the account
+     count (or from config.json when ui.columns is a number), and nothing ever
+     wraps or scrolls. --u is what one card is then worth in pixels; the card's
+     own type, padding and bars are all fractions of it, so a fourth account
+     shrinks the row instead of pushing it onto a second line. */
   .tanks{
     display:grid;
     grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));
     grid-auto-rows:minmax(0,1fr);
-    gap:10px;min-height:0;
+    --gap:clamp(4px,.6vw,10px);
+    --u:calc((100vw - 28px - (var(--cols,3) - 1) * var(--gap)) / var(--cols,3));
+    gap:var(--gap);min-height:0;min-width:0;
   }
   .tank{
     position:relative;
-    background:var(--panel);border-radius:14px;
-    border-left:8px solid var(--id);
-    padding:24px 16px 14px;
+    background:var(--panel);border-radius:clamp(8px,calc(var(--u) * .05),14px);
+    border-left:clamp(4px,calc(var(--u) * .028),8px) solid var(--id);
+    padding:clamp(12px,calc(var(--u) * .085),24px)
+            clamp(7px,calc(var(--u) * .057),16px)
+            clamp(8px,calc(var(--u) * .05),14px);
     display:flex;flex-direction:column;
-    min-height:0;overflow:hidden;
+    min-height:0;min-width:0;overflow:hidden;
   }
 
   /* Lit while that Claude is mid-turn, dark while it waits for the user. */
@@ -160,9 +167,15 @@
   .tank-done{animation:done 1s ease-in-out 10}
   @keyframes done{50%{background-color:var(--flash)}}
 
-  .tank-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .tank-head{
+    display:flex;align-items:center;min-width:0;
+    gap:clamp(5px,calc(var(--u) * .036),10px);
+    margin-bottom:clamp(5px,calc(var(--u) * .036),10px);
+  }
   .chip{
-    width:16px;height:16px;flex:0 0 auto;
+    width:clamp(10px,calc(var(--u) * .057),16px);
+    height:clamp(10px,calc(var(--u) * .057),16px);
+    flex:0 0 auto;
     border-radius:50%;border:0;padding:0;cursor:pointer;
     background:var(--id);
   }
@@ -195,20 +208,34 @@
   .pick-on .pick-dot{outline:4px solid var(--text);outline-offset:4px}
   .tank-name{
     font-family:var(--f-display);font-weight:700;
-    font-size:16px;letter-spacing:-.01em;
+    font-size:clamp(9px,calc(var(--u) * .072),16px);letter-spacing:-.01em;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
+  }
+  .tank-age{
+    margin-left:auto;flex:0 0 auto;
+    font-size:clamp(8px,calc(var(--u) * .06),14px);color:var(--orange);
+  }
+
+  .lane{margin-bottom:clamp(5px,calc(var(--u) * .036),10px);min-width:0}
+  .lane-top{
+    display:flex;align-items:baseline;min-width:0;
+    margin-bottom:clamp(3px,calc(var(--u) * .022),6px);
+  }
+  .lane-key{
+    font-size:clamp(8px,calc(var(--u) * .06),14px);font-weight:500;
+    letter-spacing:clamp(0px,calc(var(--u) * .006),1.4px);color:var(--muted);
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   }
-  .tank-age{margin-left:auto;font-size:14px;color:var(--orange)}
-
-  .lane{margin-bottom:10px}
-  .lane-top{display:flex;align-items:baseline;margin-bottom:6px}
-  .lane-key{font-size:14px;font-weight:500;letter-spacing:.1em;color:var(--muted)}
-  .lane-reset{margin-left:auto;font-size:14px;color:var(--muted)}
-  .lane-bot{display:flex;align-items:center;gap:12px}
-  .lane-stack{flex:1;min-width:0}
+  .lane-reset{
+    margin-left:auto;flex:0 0 auto;white-space:nowrap;
+    font-size:clamp(8px,calc(var(--u) * .06),14px);color:var(--muted);
+  }
+  .lane-bot{display:flex;align-items:center;min-width:0;gap:clamp(5px,calc(var(--u) * .05),12px)}
+  .lane-stack{flex:1 1 auto;min-width:0}
   .lane-track{
     display:block;position:relative;
-    height:66px;border-radius:12px;
+    height:clamp(22px,calc(var(--u) * .28),66px);
+    border-radius:clamp(6px,calc(var(--u) * .05),12px);
     background:var(--track);border:2px solid var(--edge);
     overflow:hidden;
   }
@@ -227,7 +254,8 @@
   /* Time left in the window - thin and solid, never the account colour. */
   .lane-time{
     display:block;position:relative;
-    height:12px;margin-top:6px;
+    height:clamp(5px,calc(var(--u) * .05),12px);
+    margin-top:clamp(3px,calc(var(--u) * .025),6px);
     border-radius:6px;background:var(--track);overflow:hidden;
   }
   .lane-time-fill{
@@ -236,20 +264,24 @@
   }
 
   .lane-val{
-    font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;
-    min-width:76px;text-align:right;
+    font-size:clamp(13px,calc(var(--u) * .132),30px);
+    font-weight:700;font-variant-numeric:tabular-nums;
+    flex:0 0 auto;white-space:nowrap;
+    min-width:clamp(31px,calc(var(--u) * .335),76px);text-align:right;
   }
   .lane-val-hot{color:var(--red)}
   .lane-val-free{color:var(--muted)}
 
   .launch{
     margin-top:auto;
-    width:100%;
-    font-family:var(--f-mono);font-size:14px;font-weight:500;
-    letter-spacing:.14em;text-transform:uppercase;
+    width:100%;min-width:0;
+    font-family:var(--f-mono);font-weight:500;
+    font-size:clamp(8px,calc(var(--u) * .06),14px);
+    letter-spacing:clamp(0px,calc(var(--u) * .009),2px);text-transform:uppercase;
+    white-space:nowrap;overflow:hidden;
     color:var(--btn-fg);background:var(--btn-bg);
     border:2px solid var(--btn-bd);border-radius:22px;
-    padding:8px 0;cursor:pointer;
+    padding:clamp(5px,calc(var(--u) * .034),8px) 0;cursor:pointer;
     transition:background-color .16s,color .16s;
   }
   .launch:hover{background:var(--id);color:var(--ground)}
@@ -668,10 +700,10 @@ function buildTanks(list){
     '</div>';
   }).join("");
 
-  // One column per account, up to the configured maximum; the rest wrap.
-  var cols = CFG.columns === "auto" ? Math.min(list.length, 3)
+  // "auto" keeps every account on one row - the cards shrink, the row never wraps.
+  var cols = CFG.columns === "auto" ? list.length
                                     : Math.max(1, parseInt(CFG.columns, 10) || 3);
-  document.getElementById("tanks").style.setProperty("--cols", Math.min(cols, list.length) || 1);
+  document.getElementById("tanks").style.setProperty("--cols", Math.max(cols, 1));
 
   if (!wired){
     document.getElementById("tanks").addEventListener("click", function(ev){
