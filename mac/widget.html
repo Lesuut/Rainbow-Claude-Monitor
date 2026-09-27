@@ -41,19 +41,24 @@
   html:not(.app) .w{width:340px}
 
   /* The pane, when the app leaves the glass to the page (and in a browser):
-     the wallpaper shows through a faint lift of white, and a hairline rim
-     catches the light - brightest along the top and left edges, dimmer
-     round the far corner, the way the system desktop widgets are lit. */
+     measured off the system battery widget - a barely-there even lift over the
+     wallpaper, and a hairline rim lit like glass: the straight sides even, the
+     top-left and bottom-right corners catching the light, the other two dark. */
   html.pane .w, html:not(.app) .w{
     position:relative;border-radius:26px;
-    background:linear-gradient(160deg,rgba(255,255,255,.13),rgba(255,255,255,.08) 45%,rgba(255,255,255,.10));
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.10);
+    background:rgba(255,255,255,.045);
+    --a:45deg;                                          /* centre-to-corner angle, set from the pane's size */
   }
   html.pane .w::after, html:not(.app) .w::after{
     content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
     padding:1px;
-    background:linear-gradient(155deg,rgba(255,255,255,.62),rgba(255,255,255,.26) 30%,
-                               rgba(255,255,255,.16) 60%,rgba(255,255,255,.34));
+    --e:rgba(255,255,255,.40); --hi:rgba(255,255,255,.60); --lo:rgba(255,255,255,.04);
+    background:conic-gradient(from 0deg,               /* even sides; lit top-left and bottom-right corners, dark top-right and bottom-left */
+      var(--e) 0deg, var(--e) calc(var(--a) - 16deg), var(--lo) var(--a), var(--e) calc(var(--a) + 16deg),
+      var(--e) calc(180deg - var(--a) - 16deg), var(--hi) calc(180deg - var(--a)), var(--e) calc(180deg - var(--a) + 16deg),
+      var(--e) calc(180deg + var(--a) - 16deg), var(--lo) calc(180deg + var(--a)), var(--e) calc(180deg + var(--a) + 16deg),
+      var(--e) calc(360deg - var(--a) - 16deg), var(--hi) calc(360deg - var(--a)), var(--e) calc(360deg - var(--a) + 16deg),
+      var(--e) 360deg);
     -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
     -webkit-mask-composite:xor;mask-composite:exclude;
   }
@@ -455,8 +460,9 @@ document.addEventListener("keydown", function(ev){ if (ev.key === "Escape") clos
 /* ══ size: the app fits its window to the page ══ */
 var lastH = 0;
 function reportSize(){
+  var r = document.getElementById("w").getBoundingClientRect(), h = Math.ceil(r.height);
+  document.getElementById("w").style.setProperty("--a", (Math.atan2(r.width, r.height) * 180 / Math.PI).toFixed(1) + "deg");
   if (!bridge) return;
-  var h = Math.ceil(document.getElementById("w").getBoundingClientRect().height);
   if (h && h !== lastH){ lastH = h; bridge.postMessage({ type:"size", height:h }); }
 }
 if (window.ResizeObserver) new ResizeObserver(reportSize).observe(document.getElementById("w"));
