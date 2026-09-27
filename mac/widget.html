@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Rainbow Claude</title>
+<style>
+  /* Clear Liquid Glass, like the system desktop widgets in the Clear style:
+     the app draws the glass (NSGlassEffectView, .clear) behind a transparent
+     page, and everything here is white ink straight on it - no filled cards,
+     no solid backgrounds, hairlines instead of boxes. The wallpaper shows
+     through, so text carries a faint shadow to stay readable on light walls.
+     Opened in a plain browser the page draws a stand-in pane (html:not(.app)). */
+  :root{
+    --text:rgba(255,255,255,.97); --muted:rgba(255,255,255,.66); --faint:rgba(255,255,255,.34);
+    --hair:rgba(255,255,255,.22); --track:rgba(255,255,255,.24);
+    --pill:rgba(255,255,255,.16); --pill-hover:rgba(255,255,255,.28);
+    --hot:#ff6b57;
+    --f-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+    --f-round:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;
+    --f-num:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0;background:transparent}
+  body{
+    color:var(--text);
+    font:13px/1.3 var(--f-ui);
+    text-shadow:0 1px 3px rgba(0,0,0,.34),0 0 1px rgba(0,0,0,.18);
+    -webkit-font-smoothing:antialiased;
+    -webkit-user-select:none;user-select:none;
+    cursor:default;overflow:hidden;
+  }
+
+  /* Browser preview only: a wallpaper to judge the pane against. */
+  html:not(.app) body{
+    min-height:100vh;padding:40px;
+    background:linear-gradient(160deg,#1a1f45,#262b58 50%,#1c2148);
+  }
+  html:not(.app) .w{width:340px}
+
+  /* The pane, when the app leaves the glass to the page (and in a browser):
+     the wallpaper shows through a faint lift of white, and a hairline rim
+     catches the light - brightest along the top and left edges, dimmer
+     round the far corner, the way the system desktop widgets are lit. */
+  html.pane .w, html:not(.app) .w{
+    position:relative;border-radius:26px;
+    background:linear-gradient(160deg,rgba(255,255,255,.13),rgba(255,255,255,.08) 45%,rgba(255,255,255,.10));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.10);
+  }
+  html.pane .w::after, html:not(.app) .w::after{
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    padding:1px;
+    background:linear-gradient(155deg,rgba(255,255,255,.62),rgba(255,255,255,.26) 30%,
+                               rgba(255,255,255,.16) 60%,rgba(255,255,255,.34));
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor;mask-composite:exclude;
+  }
+
+  .w{padding:14px 16px 14px}
+
+  /* ── header: also the drag strip (the app lays a grab area over it) ── */
+  .head{display:flex;align-items:center;gap:8px;height:28px}
+  .lamp{width:6px;height:6px;border-radius:50%;background:#4cd964;box-shadow:0 0 6px #4cd964;flex:0 0 auto}
+  .lamp-off{background:var(--faint);box-shadow:none}
+  .title{font:600 15px/1 var(--f-round);letter-spacing:-.01em;white-space:nowrap}
+  .gauges{margin-left:auto;display:flex;gap:12px}
+  .g{display:flex;align-items:center;gap:5px}
+  .g svg{width:22px;height:22px;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.2))}
+  .g-val{font:600 12px/1 var(--f-num);font-variant-numeric:tabular-nums;min-width:28px;display:block}
+  .g-key{font:600 8.5px/1 var(--f-ui);letter-spacing:.1em;color:var(--muted);display:block;margin-top:2px}
+
+  /* The time of day as one colour, as on the big panel. */
+  .rule{height:2px;border-radius:1px;margin:10px 0 4px;opacity:.85}
+
+  /* ── accounts: rows on the glass, split by hairlines ── */
+  .cards{display:flex;flex-direction:column}
+  .card{
+    position:relative;
+    margin:0 -8px;padding:10px 8px 11px;border-radius:14px;
+    transition:background-color .4s;
+  }
+  .card + .card::before{
+    content:"";position:absolute;left:8px;right:8px;top:0;height:1px;background:var(--hair);
+  }
+  .card-busy{background:color-mix(in srgb,var(--id) 16%,transparent)}
+  .card-busy::before,.card-busy + .card::before{opacity:0}
+  .card-done{animation:done 1s ease-in-out 8}
+  @keyframes done{50%{background:var(--flash)}}
+
+  .card-head{display:flex;align-items:center;gap:8px;margin-bottom:9px;min-width:0}
+  .chip{
+    width:11px;height:11px;border-radius:50%;flex:0 0 auto;
+    border:0;padding:0;cursor:pointer;background:var(--id);
+    box-shadow:0 0 0 1.5px rgba(255,255,255,.5),0 0 8px var(--id);
+  }
+  .name{font:600 15px/1.1 var(--f-round);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .state{font-size:11px;color:var(--muted);white-space:nowrap;display:flex;align-items:center;gap:4px}
+  .state i{width:5px;height:5px;border-radius:50%;background:transparent;display:inline-block}
+  .state-busy i{background:var(--id);box-shadow:0 0 6px var(--id);animation:pulse 1.4s ease-in-out infinite}
+  .state-idle i{background:var(--text)}
+  @keyframes pulse{50%{opacity:.35}}
+
+  .go{
+    margin-left:auto;flex:0 0 auto;
+    font:600 11px/1 var(--f-ui);letter-spacing:.01em;text-shadow:none;
+    color:var(--text);background:var(--pill);
+    border:0;border-radius:999px;padding:5px 11px;cursor:pointer;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 0 0 .5px rgba(255,255,255,.25);
+    -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+    transition:background-color .15s;
+  }
+  .go:hover{background:var(--pill-hover)}
+  .go:active{transform:scale(.96)}
+
+  .lane + .lane{margin-top:8px}
+  .lane-top{display:flex;align-items:baseline;gap:6px;margin-bottom:5px}
+  .lane-key{font:600 10px/1 var(--f-ui);letter-spacing:.1em;color:var(--muted)}
+  .lane-reset{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap}
+  .lane-bot{display:flex;align-items:center;gap:10px}
+  .bar{
+    position:relative;flex:1 1 auto;height:8px;border-radius:999px;
+    background:var(--track);overflow:hidden;
+    box-shadow:inset 0 1px 2px rgba(0,0,0,.16),inset 0 0 0 .5px rgba(255,255,255,.18);
+  }
+  .bar::after{  /* danger zone from ui.hotPercent on */
+    content:"";position:absolute;top:0;bottom:0;left:calc(var(--hotp,90) * 1%);right:0;
+    background:repeating-linear-gradient(135deg,rgba(255,107,87,.45) 0 2px,transparent 2px 5px);
+  }
+  .fill{
+    position:absolute;top:0;bottom:0;left:0;width:0;border-radius:999px;
+    background:linear-gradient(90deg,color-mix(in srgb,var(--fc) 70%,white),var(--fc));
+    box-shadow:0 0 10px -1px var(--fc);
+    transition:width .6s cubic-bezier(.22,.61,.36,1);
+  }
+  .clock{height:2px;border-radius:1px;margin-top:4px;background:rgba(255,255,255,.10);overflow:hidden}
+  .clock i{display:block;height:100%;width:0;opacity:.9}
+  .val{
+    font:600 15px/1 var(--f-num);font-variant-numeric:tabular-nums;
+    min-width:40px;text-align:right;
+  }
+  .val-hot{color:var(--hot)}
+  .val-free{color:var(--muted)}
+  .note{margin-top:8px;font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .note:empty{display:none}
+
+  /* ── colour picker: a darker pane over the widget ── */
+  .picker{
+    position:fixed;inset:0;z-index:9;border-radius:26px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+    background:rgba(0,0,0,.38);
+    -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
+  }
+  .picker[hidden]{display:none}
+  .picker-title{font:600 14px/1 var(--f-round)}
+  .picker-grid{display:grid;grid-template-columns:repeat(3,64px);gap:10px 12px}
+  .pick{display:flex;flex-direction:column;align-items:center;gap:5px;background:none;border:0;padding:0;cursor:pointer;color:var(--muted)}
+  .pick-dot{width:28px;height:28px;border-radius:50%;box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
+  .pick-name{font:600 9.5px/1 var(--f-ui);letter-spacing:.08em;text-transform:uppercase}
+  .pick-on{color:var(--text)}
+  .pick-on .pick-dot{box-shadow:0 0 0 2px rgba(0,0,0,.4),0 0 0 4px #fff}
+
+  :focus{outline:none}
+  :focus-visible{outline:2px solid rgba(255,255,255,.8);outline-offset:2px}
+  @media (prefers-reduced-motion:reduce){
+    .fill{transition:none} .state-busy i{animation:none} .card-done{animation-iteration-count:1}
+  }
+</style>
+</head>
+<body>
+
+<div class="w" id="w">
+  <header class="head">
+    <span class="lamp lamp-off" id="lamp"></span>
+    <span class="title" id="title">Rainbow Claude</span>
+    <div class="gauges" id="gauges">
+      <div class="g" title="Processor">
+        <svg id="cpuArcs" viewBox="0 0 24 24" aria-hidden="true"></svg>
+        <div><span class="g-val" id="cpuVal">—</span><span class="g-key">CPU</span></div>
+      </div>
+      <div class="g" id="ramBox" title="Memory">
+        <svg id="ramArcs" viewBox="0 0 24 24" aria-hidden="true"></svg>
+        <div><span class="g-val" id="ramVal">—</span><span class="g-key">RAM</span></div>
+      </div>
+    </div>
+  </header>
+  <div class="rule" id="rule"></div>
+  <section class="cards" id="cards"></section>
+</div>
+
+<div class="picker" id="picker" hidden>
+  <div class="picker-title" id="pickerTitle"></div>
+  <div class="picker-grid" id="pickerGrid"></div>
+</div>
+
+<script>
+"use strict";
+
+/* Inside the widget app there is a message handler; in a browser there is not. */
+var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.rainbow;
+if (bridge) document.documentElement.classList.add("app");
+
+var CFG = { title:"Rainbow Claude", refreshMs:1000, showMachine:true, showSevenDay:true,
+            hotPercent:90, accents:{} };
+
+/* The nine /color names, deepened for light glass and bright for dark glass. */
+var SWATCHES = ["red","orange","yellow","green","cyan","blue","purple","pink","default"];
+var COLOR_DAY = {
+  red:[200,68,46], orange:[217,118,31], yellow:[191,143,22], green:[93,150,57],
+  cyan:[43,125,125], blue:[58,110,168], purple:[112,88,168], pink:[186,80,124],
+  "default":[124,113,102]
+};
+var COLOR_NIGHT = {
+  red:[239,74,52], orange:[247,138,46], yellow:[245,197,66], green:[124,193,78],
+  cyan:[52,174,174], blue:[74,142,214], purple:[150,120,214], pink:[232,110,160],
+  "default":[156,144,131]
+};
+
+var darkMq = window.matchMedia("(prefers-color-scheme: dark)");
+function dark(){ return true; }   // white ink on clear glass in either appearance
+function rgb(c){ return "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")"; }
+function lerp(a, b, t){
+  return [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t),
+          Math.round(a[2] + (b[2] - a[2]) * t)];
+}
+function accent(name){
+  var t = dark() ? COLOR_NIGHT : COLOR_DAY;
+  return t[name] || t["default"];
+}
+
+/* ══ header gauges: three rainbow rings each ══ */
+var SVGNS = "http://www.w3.org/2000/svg";
+var RINGS = [{ r:10.5, tone:"blue" }, { r:7, tone:"green" }, { r:3.5, tone:"orange" }];
+var SWEEP = 270;
+function arcPath(r){
+  function pt(deg){ var a = (deg - 90) * Math.PI / 180; return [12 + r * Math.cos(a), 12 + r * Math.sin(a)]; }
+  var p1 = pt(225), p2 = pt(225 + SWEEP);
+  return "M" + p1[0].toFixed(2) + " " + p1[1].toFixed(2) + " A" + r + " " + r + " 0 1 1 " +
+         p2[0].toFixed(2) + " " + p2[1].toFixed(2);
+}
+function buildArcs(id){
+  var svg = document.getElementById(id);
+  RINGS.forEach(function(ring){
+    var len = 2 * Math.PI * ring.r * SWEEP / 360;
+    var ghost = document.createElementNS(SVGNS, "path");
+    ghost.setAttribute("d", arcPath(ring.r)); ghost.setAttribute("fill", "none");
+    ghost.setAttribute("stroke-width", "2.4"); ghost.setAttribute("stroke-linecap", "round");
+    ghost.setAttribute("class", "ghost");
+    var live = document.createElementNS(SVGNS, "path");
+    live.setAttribute("d", arcPath(ring.r)); live.setAttribute("fill", "none");
+    live.setAttribute("stroke-width", "2.4"); live.setAttribute("stroke-linecap", "round");
+    live.setAttribute("class", "live"); live.setAttribute("data-tone", ring.tone);
+    live.setAttribute("data-len", len);
+    live.style.strokeDasharray = len + "px " + len * 2 + "px";
+    live.style.strokeDashoffset = len + "px";
+    svg.appendChild(ghost); svg.appendChild(live);
+  });
+}
+function paintArcTones(){
+  document.querySelectorAll("svg .ghost").forEach(function(p){
+    p.setAttribute("stroke", "rgba(255,255,255,.2)");
+  });
+  document.querySelectorAll("svg .live").forEach(function(p){
+    p.setAttribute("stroke", rgb(accent(p.getAttribute("data-tone"))));
+  });
+}
+function setArcs(id, pct){
+  pct = Math.max(0, Math.min(100, pct || 0));
+  document.getElementById(id).querySelectorAll(".live").forEach(function(p){
+    var len = parseFloat(p.getAttribute("data-len"));
+    p.style.strokeDashoffset = (len * (1 - pct / 100)) + "px";
+  });
+}
+buildArcs("cpuArcs"); buildArcs("ramArcs"); paintArcTones();
+
+/* ══ the rule: the hour of the day as one colour ══ */
+var DAY_STOPS = ["red","orange","yellow","green","cyan","blue","purple","black"];
+function stop(name){ return name === "black" ? (dark() ? [20,20,24] : [40,36,34]) : accent(name); }
+function paintRule(){
+  var d = new Date();
+  var h = d.getHours() + d.getMinutes() / 60;
+  var pos = ((h - 10 + 24) % 24) / (24 / DAY_STOPS.length);
+  var i = Math.floor(pos), next = (i + 1) % DAY_STOPS.length;
+  var c = lerp(stop(DAY_STOPS[i]), stop(DAY_STOPS[next]), pos - i);
+  var rule = document.getElementById("rule");
+  rule.style.background = rgb(c);
+  rule.style.boxShadow = "0 0 10px " + rgb(c);
+}
+
+/* ══ formatting ══ */
+function fmtLeft(sec){
+  sec = Math.max(0, Math.round(sec));
+  var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  if (d) return d + "d " + h + "h";
+  if (h) return h + "h " + m + "m";
+  if (m) return m + "m";
+  return "<1m";
+}
+function fmtAge(ms){
+  var s = ms / 1000;
+  if (s < 90) return "just now";
+  var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? d + "d ago" : h ? h + "h ago" : m + "m ago";
+}
+function esc(s){
+  return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
+    return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c];
+  });
+}
+
+/* ══ cards ══ */
+var WINDOWS = [["s", "fiveHour", "5H"], ["w", "sevenDay", "WEEK"]];
+var WINDOW_MS = 5 * 3600e3;
+var wasBusy = {}, picked = {}, currentColor = {}, lastList = null;
+
+function buildCards(list){
+  document.getElementById("cards").innerHTML = list.map(function(a){
+    var id = esc(a.id);
+    var lanes = WINDOWS.map(function(w){
+      return '<div class="lane">' +
+        '<div class="lane-top"><span class="lane-key">' + w[2] + '</span>' +
+          '<span class="lane-reset" id="rst-' + w[0] + '-' + id + '"></span></div>' +
+        '<div class="lane-bot"><div style="flex:1 1 auto;min-width:0">' +
+          '<div class="bar"><i class="fill" id="fill-' + w[0] + '-' + id + '"></i></div>' +
+          (w[0] === "s" ? '<div class="clock"><i id="clock-' + id + '"></i></div>' : '') +
+        '</div><span class="val" id="val-' + w[0] + '-' + id + '">—</span></div>' +
+      '</div>';
+    }).join("");
+    return '<div class="card" id="card-' + id + '">' +
+      '<div class="card-head">' +
+        '<button class="chip" data-open="' + id + '" data-label="' + esc(a.label) + '" title="Window colour"></button>' +
+        '<span class="name" id="name-' + id + '">' + esc(a.label) + '</span>' +
+        '<span class="state" id="state-' + id + '"><i></i><span></span></span>' +
+        (a.canLaunch === false ? '' :
+          '<button class="go" data-id="' + id + '" title="Open this account in a new Terminal window">▶ Open</button>') +
+      '</div>' + lanes +
+      '<div class="note" id="note-' + id + '"></div>' +
+    '</div>';
+  }).join("");
+}
+
+document.getElementById("cards").addEventListener("click", function(ev){
+  var go = ev.target.closest(".go");
+  if (go){
+    go.textContent = "Opening…";
+    fetch("/api/launch?id=" + encodeURIComponent(go.dataset.id), { method:"POST" }).catch(function(){});
+    setTimeout(function(){ go.textContent = "▶ Open"; }, 1600);
+    return;
+  }
+  var chip = ev.target.closest(".chip");
+  if (chip) openPicker(chip.dataset.open, chip.dataset.label);
+});
+
+function windowState(node, nowMs){
+  if (!node) return null;
+  var reset = node.resetsAt ? Date.parse(node.resetsAt) : null;
+  var expired = reset !== null && reset <= nowMs;
+  return { pct: expired ? 0 : (node.percent == null ? 0 : node.percent), reset: reset, expired: expired };
+}
+
+function paintCards(list, nowMs){
+  list.forEach(function(a){
+    var id = a.id;
+    var card = document.getElementById("card-" + id);
+    if (!card) return;
+    var live = !!(a.session && a.session.running > 0);
+    // The server's colour is the account's standing pick; a pick made here
+    // shows at once and gives way as soon as the server echoes it back.
+    currentColor[id] = a.colorName || a.accent || "default";
+    if (picked[id] === currentColor[id]) delete picked[id];
+    var tone = picked[id] || currentColor[id];
+    var c = accent(tone);
+    card.style.setProperty("--id", rgb(c));
+    card.style.setProperty("--flash", "rgba(" + c.join(",") + ",.28)");
+    card.style.opacity = "1";
+
+    var busy = !!(a.session && a.session.status === "busy");
+    card.classList.toggle("card-busy", busy);
+    var state = document.getElementById("state-" + id);
+    state.className = "state" + (busy ? " state-busy" : live ? " state-idle" : "");
+    state.lastChild.textContent = busy ? "working" : live ? (a.session.running > 1 ? a.session.running + " waiting" : "waiting") : "";
+    if (wasBusy[id] === true && !busy){
+      card.classList.remove("card-done"); void card.offsetWidth; card.classList.add("card-done");
+    }
+    wasBusy[id] = busy;
+
+    var nameEl = document.getElementById("name-" + id);
+    nameEl.title = [a.email, a.plan].filter(Boolean).join(" · ");
+
+    var barColor = rgb(c);
+    WINDOWS.forEach(function(w){
+      var st = windowState(a[w[1]], nowMs);
+      var val = document.getElementById("val-" + w[0] + "-" + id);
+      var fill = document.getElementById("fill-" + w[0] + "-" + id);
+      var rst = document.getElementById("rst-" + w[0] + "-" + id);
+      var clock = w[0] === "s" ? document.getElementById("clock-" + id) : null;
+      if (!st){
+        val.textContent = "—"; val.className = "val val-free";
+        fill.style.width = "0"; rst.textContent = "";
+        if (clock) clock.style.width = "0";
+        return;
+      }
+      var free = st.expired || (st.pct === 0 && st.reset === null);
+      var hot = st.pct >= CFG.hotPercent;
+      val.textContent = Math.round(st.pct) + "%";
+      val.className = "val" + (hot ? " val-hot" : free ? " val-free" : "");
+      fill.style.width = Math.max(0, Math.min(100, st.pct)) + "%";
+      fill.style.setProperty("--fc", hot ? "var(--hot)" : barColor);
+      rst.textContent = free ? "free" : st.reset === null ? "" : fmtLeft((st.reset - nowMs) / 1000) + " left";
+      if (clock){
+        var left = (st.reset === null || free) ? 1 : (st.reset - nowMs) / WINDOW_MS;
+        left = Math.max(0, Math.min(1, left));
+        clock.style.width = (left * 100).toFixed(1) + "%";
+        clock.style.background = rgb(left > .5 ? lerp(accent("yellow"), accent("red"), (left - .5) * 2)
+                                                : lerp(accent("green"), accent("yellow"), left * 2));
+      }
+    });
+
+    var note = document.getElementById("note-" + id);
+    if (a.source === "api") note.textContent = "";
+    else if (a.source === "cache") note.textContent = "cache · " + fmtAge(nowMs - (a.fetchedAtMs || nowMs));
+    else note.textContent = a.found ? "no data yet" : "not logged in — press Open, then /login";
+    note.title = a.error || "";
+  });
+}
+
+/* ══ colour picker ══ */
+var pickerFor = null;
+var picker = document.getElementById("picker");
+function openPicker(id, label){
+  pickerFor = id;
+  document.getElementById("pickerTitle").textContent = label;
+  var current = picked[id] || currentColor[id] || "default";
+  document.getElementById("pickerGrid").innerHTML = SWATCHES.map(function(c){
+    return '<button class="pick' + (c === current ? " pick-on" : "") + '" data-color="' + c + '">' +
+      '<span class="pick-dot" style="background:' + rgb(COLOR_NIGHT[c]) + '"></span>' +
+      '<span class="pick-name">' + c + '</span></button>';
+  }).join("");
+  picker.hidden = false;
+}
+function closePicker(){ picker.hidden = true; pickerFor = null; }
+picker.addEventListener("click", function(ev){
+  var b = ev.target.closest(".pick");
+  if (!b){ closePicker(); return; }
+  var id = pickerFor;
+  picked[id] = b.dataset.color;
+  fetch("/api/color?id=" + encodeURIComponent(id) + "&name=" + b.dataset.color, { method:"POST" })
+    .then(function(r){ return r.json(); })
+    .catch(function(){ delete picked[id]; });
+  closePicker();
+});
+document.addEventListener("keydown", function(ev){ if (ev.key === "Escape") closePicker(); });
+
+/* ══ size: the app fits its window to the page ══ */
+var lastH = 0;
+function reportSize(){
+  if (!bridge) return;
+  var h = Math.ceil(document.getElementById("w").getBoundingClientRect().height);
+  if (h && h !== lastH){ lastH = h; bridge.postMessage({ type:"size", height:h }); }
+}
+if (window.ResizeObserver) new ResizeObserver(reportSize).observe(document.getElementById("w"));
+
+/* ══ poll ══ */
+var built = false;
+function tick(){
+  fetch("/api/stats", { cache:"no-store" })
+    .then(function(r){ return r.json(); })
+    .then(function(s){
+      document.getElementById("lamp").classList.remove("lamp-off");
+      setArcs("cpuArcs", s.cpu.percent);
+      setArcs("ramArcs", s.ram.percent);
+      document.getElementById("cpuVal").textContent = Math.round(s.cpu.percent) + "%";
+      document.getElementById("ramVal").textContent = Math.round(s.ram.percent) + "%";
+      document.getElementById("ramBox").title = "Memory: " + s.ram.usedGB + " / " + s.ram.totalGB + " GB";
+      if (!built){ buildCards(s.accounts); built = true; }
+      lastList = s.accounts;
+      paintCards(s.accounts, s.nowMs);
+      paintRule();
+      reportSize();
+    })
+    .catch(function(){ document.getElementById("lamp").classList.add("lamp-off"); });
+}
+
+darkMq.addEventListener("change", function(){
+  paintArcTones(); paintRule();
+  if (lastList) paintCards(lastList, Date.now());
+});
+
+fetch("/api/config", { cache:"no-store" })
+  .then(function(r){ return r.json(); })
+  .catch(function(){ return null; })
+  .then(function(c){
+    Object.keys(CFG).forEach(function(k){ if (c && c[k] != null) CFG[k] = c[k]; });
+    document.getElementById("title").textContent = CFG.title;
+    document.title = CFG.title;
+    document.documentElement.style.setProperty("--hotp", CFG.hotPercent);
+    if (!CFG.showMachine) document.getElementById("gauges").style.display = "none";
+    if (!CFG.showSevenDay) WINDOWS = [WINDOWS[0]];
+    Object.keys(CFG.accents || {}).forEach(function(name){
+      var o = CFG.accents[name];
+      if (!o || SWATCHES.indexOf(name) < 0) return;
+      if (o.day && o.day.length === 3) COLOR_DAY[name] = o.day;
+      if (o.night && o.night.length === 3) COLOR_NIGHT[name] = o.night;
+    });
+    paintArcTones(); paintRule();
+    tick();
+    setInterval(tick, Math.max(500, CFG.refreshMs));
+  });
+</script>
+</body>
+</html>

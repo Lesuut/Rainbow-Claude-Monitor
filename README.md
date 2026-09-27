@@ -1,7 +1,8 @@
 # Rainbow Claude Monitor
 
-**A Claude Code monitor for Windows: usage limits, active sessions, CPU and RAM
-across several Claude accounts, on one local dashboard.**
+**A Claude Code monitor for Windows and macOS: usage limits, active sessions,
+CPU and RAM across several Claude accounts, on one local dashboard or a desktop
+widget.**
 
 Rainbow Claude Monitor is a small local web panel for your second screen — a
 Claude Code usage monitor that tracks the 5-hour and weekly limit of every
@@ -22,6 +23,14 @@ button. No Node, no Python, no cloud: Windows PowerShell and a browser.
 
 The same panel: the theme is not a switch you flip, it drifts along with sunset
 in your city.
+
+<p align="center">
+  <img src="docs/screenshot-mac.jpg" width="360" alt="Rainbow Claude on macOS: a Liquid Glass desktop widget with the 5-hour and weekly limits of two Claude accounts, their session state and CPU and RAM gauges">
+  <br><b>macOS desktop widget</b>
+</p>
+
+On macOS the same data comes as a glass desktop widget, as the browser panel
+above, or both — see [macOS](#macos).
 
 ## Why monitor multiple Claude accounts
 
@@ -80,8 +89,9 @@ Yes. On the first run it writes a `config.json` with one account pointing at
 
 ### Is there a version for macOS or Linux?
 
-Not yet. Reading the limits is portable, but the Launch button and the window
-painting go through the Windows console API (`WriteConsoleInput`).
+macOS: yes. Install it as a Liquid Glass desktop widget, as the same browser
+panel as on Windows, or both; it starts at login. See [macOS](#macos).
+Linux: not yet.
 
 ### How is it different from a CLI usage monitor?
 
@@ -217,6 +227,23 @@ copy of the panel needs:
 ```powershell
 powershell -ExecutionPolicy Bypass -File server.ps1 -Port 8778 -NoBrowser
 ```
+
+## macOS
+
+```sh
+git clone https://github.com/Lesuut/Rainbow-Claude-Monitor.git
+cd Rainbow-Claude-Monitor/mac
+./install.sh            # desktop widget (the default)
+./install.sh --browser  # browser panel only, like on Windows
+./install.sh --both     # widget and browser panel
+```
+
+The system `python3` runs the server and the Command Line Tools' `swiftc`
+builds the widget: no Xcode, no Homebrew, no Node. The browser mode adds
+`Rainbow Claude Panel` to `~/Applications` (find it with Spotlight, Cmd+Space)
+and a `rainbow-claude` shell command, both open <http://127.0.0.1:8777/panel>.
+Running `./install.sh` again without a flag keeps the mode you picked.
+Details, accounts and permissions: [`mac/README.md`](mac/README.md).
 
 ## Running it and starting it at logon
 

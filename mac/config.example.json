@@ -1,0 +1,51 @@
+{
+  "//": "macOS config. Copied to config.json on the first run; edit that one. Every key is optional except accounts[].id and accounts[].configDir.",
+
+  "title": "Rainbow Claude",
+
+  "//port": "Local port. The widget and the panel are served at http://127.0.0.1:<port>/ (widget) and /panel (the full-screen panel).",
+  "port": 8777,
+
+  "//openBrowser": "Open /panel in the browser when the server starts. The widget app does not need it.",
+  "openBrowser": false,
+
+  "//location": "Coordinates for the sunset-driven theme of /panel. The widget follows the system Light/Dark appearance instead.",
+  "location": { "lat": 50.4501, "lng": 30.5234 },
+
+  "ui": {
+    "refreshMs": 1000,
+    "showMachine": true,
+    "showSevenDay": true,
+    "hotPercent": 90,
+    "accents": {}
+  },
+
+  "usage": {
+    "//source": "\"auto\" - live request, fall back to the on-disk cache; \"api\" - live only; \"cache\" - never leave the machine.",
+    "source": "auto",
+    "liveOkSec": 120,
+    "liveBadSec": 600
+  },
+
+  "launch": {
+    "//autoColor": "After Launch, type /color <accent> into the Terminal tab that just opened, once its session is up.",
+    "autoColor": true,
+    "//waitSec": "How long to wait for that session before giving up on the paint.",
+    "waitSec": 90,
+    "//settleMs": "Pause between the session appearing and /color being typed.",
+    "settleMs": 400,
+    "//command": "What is run in the new window. \"claude\" is found through PATH of your login shell.",
+    "command": "claude",
+    "//trustPromptText": "Text of the folder-trust question. When it shows up in a new iTerm2 window, Down + Enter is pressed (\"Yes, I trust this folder\"); \"\" turns that off.",
+    "trustPromptText": "trust this folder",
+    "trustWaitMs": 10000,
+    "//terminal": "Where Open starts Claude: \"auto\" (iTerm2 when installed, else Terminal), \"iterm\" or \"terminal\".",
+    "terminal": "auto"
+  },
+
+  "//accounts": "One entry per Claude account. configDir is that account's CLAUDE_CONFIG_DIR (~ allowed). ~/.claude is the default account and is launched WITHOUT CLAUDE_CONFIG_DIR, so its Keychain login stays where Claude expects it. workingDir: folder the window opens in (default ~). launchArgs: extra arguments for claude. launch: false hides the button. accent: red orange yellow green cyan blue purple pink default.",
+  "accounts": [
+    { "id": "1", "label": "Claude 1", "configDir": "~/.claude",  "accent": "blue" },
+    { "id": "2", "label": "Claude 2", "configDir": "~/.claude2", "accent": "green" }
+  ]
+}
