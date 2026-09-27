@@ -143,11 +143,6 @@ AUTO_COLOR = bool(_launch.get("autoColor", True))
 LAUNCH_WAIT_SEC = int(_launch.get("waitSec", 90))
 SETTLE_MS = int(_launch.get("settleMs", 400))
 CLAUDE_CMD = _launch.get("command") or "claude"
-# The folder-trust question a fresh window may open with. Its default answer is
-# "No, exit", so it is answered Down + Enter the moment it is on screen, and
-# never at all when it does not show up. "" turns the watching off.
-TRUST_TEXT = _launch.get("trustPromptText", "trust this folder")
-TRUST_WAIT_MS = int(_launch.get("trustWaitMs", 10000))
 
 ACCOUNTS = []
 _seen = set()
@@ -632,55 +627,6 @@ end run
 '''
 
 
-ANSWER_TRUST_ITERM = r'''
-on run argv
-  set theTty to item 1 of argv
-  set needle to item 2 of argv
-  tell application id "com.googlecode.iterm2"
-    repeat with w in windows
-      repeat with t in tabs of w
-        repeat with s in sessions of t
-          if tty of s is theTty then
-            if (text of s) contains needle then
-              tell s to write text ((ASCII character 27) & "[B") newline no
-              delay 0.15
-              tell s to write text ""
-              return "answered"
-            end if
-            return "waiting"
-          end if
-        end repeat
-      end repeat
-    end repeat
-  end tell
-  return "gone"
-end run
-'''
-
-
-def answer_trust(tty):
-    """Watches the new iTerm2 session's screen for the trust question and picks
-    "Yes, I trust this folder" (Down, Enter) as soon as it appears. A window
-    whose folder is already trusted never shows it, and gets nothing typed."""
-    if not (USE_ITERM and TRUST_TEXT):
-        return
-    deadline = time.time() + TRUST_WAIT_MS / 1000.0
-    while time.time() < deadline:
-        try:
-            r = subprocess.run(["/usr/bin/osascript", "-e", ANSWER_TRUST_ITERM, tty, TRUST_TEXT],
-                               capture_output=True, text=True, timeout=10)
-        except Exception as e:
-            log("trust watch failed: %s" % e)
-            return
-        state = r.stdout.strip()
-        if r.returncode != 0:
-            log("trust watch failed: %s" % r.stderr.strip())
-            return
-        if state in ("answered", "gone"):
-            return
-        time.sleep(0.15)
-
-
 def shell_command(acc):
     parts = ["cd", shlex.quote(acc["workDir"] if os.path.isdir(acc["workDir"] or "") else HOME), "&&"]
     if acc["isDefault"]:
@@ -725,14 +671,14 @@ def launch(acc):
 
 
 def after_launch(acc, tty, known, accent):
-    answer_trust(tty)
     if AUTO_COLOR and accent != "default":
         paint_when_ready(acc, tty, known, accent)
 
 
 def paint_when_ready(acc, tty, known, accent):
-    """The session file shows up once Claude is past the trust question and
-    ready for input - only then is /color typed, into the tab it opened."""
+    """The session file shows up once Claude is ready for input (after the
+    folder-trust question, if the user had to answer it) - only then is /color
+    typed, into the tab it opened."""
     deadline = time.time() + LAUNCH_WAIT_SEC
     while time.time() < deadline:
         for pid in session_state(acc)["pids"]:

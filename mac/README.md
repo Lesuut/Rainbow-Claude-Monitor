@@ -81,9 +81,8 @@ Run `./install.sh` again to regenerate the aliases.
   **Back to the top-right corner** and **Quit**. The menu items are in Russian.
   Right-clicking the title row opens the same menu.
 - **Open** starts `claude` in a new window titled `Claude · <label>`: iTerm2 when it is installed, Terminal otherwise (`launch.terminal` in the config).
-  If Claude asks whether to trust the folder, the widget answers "Yes, I trust
-  this folder" (Down, Enter) as soon as the question is on screen. Once the
-  session is up, it types `/color <accent>` into that window.
+  If Claude asks whether to trust the folder, answer it yourself. Once the
+  session is up, the widget types `/color <accent>` into that window.
 - **The dot** by the name picks the account's colour. The card keeps it, windows
   opened later are painted with it, and `/color` goes to every window of that
   account that is open now, in iTerm2 or Terminal.

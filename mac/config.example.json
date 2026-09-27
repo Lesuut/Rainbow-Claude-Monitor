@@ -36,9 +36,6 @@
     "settleMs": 400,
     "//command": "What is run in the new window. \"claude\" is found through PATH of your login shell.",
     "command": "claude",
-    "//trustPromptText": "Text of the folder-trust question. When it shows up in a new iTerm2 window, Down + Enter is pressed (\"Yes, I trust this folder\"); \"\" turns that off.",
-    "trustPromptText": "trust this folder",
-    "trustWaitMs": 10000,
     "//terminal": "Where Open starts Claude: \"auto\" (iTerm2 when installed, else Terminal), \"iterm\" or \"terminal\".",
     "terminal": "auto"
   },
