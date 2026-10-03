@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""rr - the Rainbow Relay command for Claude windows (and for you).
+
+  rr workers                       who can take a task, and who is free
+  rr send <worker|any> "text"      give a task (or: -f file.md, or text on stdin)
+       [--title "short name"]
+  rr wait <id>... [--any] [--timeout 540]
+                                   block until the tasks are done, print results
+  rr result <id>                   print one result
+  rr tasks                         every task and its state
+  rr read <worker>                 the window's last answer
+  rr say <worker> "text"           type a raw prompt into that window
+  rr state                         mode, main window, phase (relay mode)
+
+<worker> is the id from `rr workers` ("2", "1.1", "1.2"), a pid, or "any".
+"""
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+DATA = os.environ.get("RAINBOW_RELAY_HOME") or os.path.expanduser("~/.rainbow-relay")
+
+
+def port():
+    try:
+        with open(os.path.join(DATA, "port")) as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return 8790 + max(0, os.getuid() - 501)
+
+
+def call(path, body=None):
+    url = "http://127.0.0.1:%d%s" % (port(), path)
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode("utf-8"))
+        except ValueError:
+            return {"ok": False, "error": "HTTP %d" % e.code}
+    except urllib.error.URLError:
+        die("Rainbow Relay не запущен (порт %d). Запусти приложение Rainbow Relay." % port())
+
+
+def die(msg, code=1):
+    print("rr: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def opt(args, name, default=None, flag=False):
+    if name in args:
+        i = args.index(name)
+        if flag:
+            args.pop(i)
+            return True
+        if i + 1 >= len(args):
+            die("после %s нужно значение" % name)
+        val = args[i + 1]
+        del args[i:i + 2]
+        return val
+    return False if flag else default
+
+
+def cmd_workers(args):
+    r = call("/api/workers")
+    ws = r.get("workers", [])
+    if "--json" in args:
+        print(json.dumps(ws, ensure_ascii=False, indent=2))
+        return
+    if not ws:
+        print("исполнителей нет (открой окна Claude других аккаунтов)")
+        return
+    names = {"idle": "свободен", "busy": "занят", "dialog": "ждёт ответа в диалоге", "limit": "лимит исчерпан"}
+    for w in ws:
+        pct = "%d%%" % w["usedPercent"] if isinstance(w.get("usedPercent"), (int, float)) else "?"
+        extra = (" · задача %s" % w["task"]) if w.get("task") else ""
+        print("%-5s %-10s %-22s лимит %-5s %s%s" % (w["id"], w["account"], names.get(w["state"], w["state"]),
+                                                   pct, w["cwd"], extra))
+    print("свободных: %d" % sum(1 for w in ws if w["free"]))
+
+
+def cmd_send(args):
+    title = opt(args, "--title")
+    path = opt(args, "-f")
+    if not args:
+        die("usage: rr send <worker|any> \"текст задачи\"  (или -f файл, или текст в stdin)")
+    target = args.pop(0)
+    if path:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    elif args:
+        text = " ".join(args)
+    elif not sys.stdin.isatty():
+        text = sys.stdin.read()
+    else:
+        die("нет текста задачи")
+    r = call("/api/task", {"target": target, "text": text, "title": title})
+    if not r.get("ok"):
+        die(r.get("error") or "не получилось")
+    state = "отправлена" if r["status"] == "sent" else "в очереди (исполнитель занят)"
+    print("%s %s; итог появится в %s" % (r["id"], state, r["result"]))
+
+
+def show(t):
+    print("=== %s · %s · %s ===" % (t["id"], t.get("workerLabel") or "?", t["status"]))
+    print((t.get("text") or "").replace("<!-- RR:DONE -->", "").strip())
+
+
+def cmd_wait(args):
+    timeout = float(opt(args, "--timeout", 540))
+    any_one = opt(args, "--any", flag=True)
+    ids = args
+    if not ids:
+        die("usage: rr wait <id>... [--any] [--timeout 540]")
+    deadline = time.time() + timeout
+    pending = list(ids)
+    while pending:
+        for tid in list(pending):
+            t = call("/api/task?id=" + urllib.parse.quote(tid))
+            if t.get("error"):
+                die(t["error"])
+            if t["status"] in ("done", "failed"):
+                t = call("/api/task?collect=1&id=" + urllib.parse.quote(tid))
+                show(t)
+                pending.remove(tid)
+                if any_one:
+                    return
+        if not pending:
+            return
+        if time.time() > deadline:
+            print("ещё не готовы: %s (запусти rr wait снова)" % " ".join(pending))
+            sys.exit(2)
+        time.sleep(4)
+
+
+def cmd_result(args):
+    if not args:
+        die("usage: rr result <id>")
+    t = call("/api/task?collect=1&id=" + urllib.parse.quote(args[0]))
+    if t.get("error"):
+        die(t["error"])
+    if t["status"] not in ("done", "failed"):
+        print("%s: %s (ещё не готова)" % (t["id"], t["status"]))
+        return
+    show(t)
+
+
+def cmd_tasks(args):
+    for t in call("/api/tasks").get("tasks", []):
+        print("%-7s %-7s %-10s %s" % (t["id"], t["status"], t.get("workerLabel") or t.get("target"), t["title"]))
+
+
+def cmd_read(args):
+    if not args:
+        die("usage: rr read <worker>")
+    r = call("/api/read?target=" + urllib.parse.quote(args[0]))
+    if not r.get("ok"):
+        die(r.get("error") or "не получилось")
+    print("[%s]" % r["state"])
+    print(r["text"] or "(ответа нет)")
+
+
+def cmd_say(args):
+    if len(args) < 2:
+        die("usage: rr say <worker> \"текст\"")
+    r = call("/api/say", {"target": args[0], "text": " ".join(args[1:])})
+    if not r.get("ok"):
+        die(r.get("error") or "не получилось напечатать")
+    print("напечатано")
+
+
+def cmd_state(args):
+    s = call("/api/state")
+    print("режим: %s, фаза: %s, порог: %d%%" % (s["mode"], s["phase"], s["threshold"]))
+    for a in s["accounts"]:
+        print("  %s: 5ч %s%%, 7д %s%%%s" % (a["label"], a["five"], a["seven"], " (исчерпан)" if a["spent"] else ""))
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    cmd = args.pop(0)
+    fn = {"workers": cmd_workers, "send": cmd_send, "wait": cmd_wait, "result": cmd_result,
+          "tasks": cmd_tasks, "read": cmd_read, "say": cmd_say, "state": cmd_state}.get(cmd)
+    if not fn:
+        die("нет команды «%s» (rr --help)" % cmd)
+    fn(args)
+
+
+if __name__ == "__main__":
+    main()

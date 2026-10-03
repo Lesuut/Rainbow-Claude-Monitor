@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Rainbow Relay</title>
+<style>
+  /* Same Clear glass as the Rainbow Claude widget: white ink on a faint pane.
+     Kept dense on purpose: one header row, one line per window, one status line. */
+  :root{
+    --text:rgba(255,255,255,.97); --muted:rgba(255,255,255,.66); --faint:rgba(255,255,255,.34);
+    --hair:rgba(255,255,255,.18);
+    --pill:rgba(255,255,255,.14); --pill-hover:rgba(255,255,255,.26); --pill-on:rgba(255,255,255,.88);
+    --hot:#ff6b57; --ok:#4cd964; --warn:#f5c542;
+    --f-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+    --f-round:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:transparent}
+  body{
+    color:var(--text);font:12px/1.25 var(--f-ui);
+    text-shadow:0 1px 3px rgba(0,0,0,.34),0 0 1px rgba(0,0,0,.18);
+    -webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;cursor:default;overflow:hidden;
+  }
+  html:not(.app) body{min-height:100vh;padding:40px;background:linear-gradient(160deg,#1a1f45,#262b58 50%,#1c2148)}
+  html:not(.app) .w{width:380px}
+  html.pane .w, html:not(.app) .w{position:relative;border-radius:20px;background:rgba(255,255,255,.045);--a:45deg}
+  html.pane .w::after, html:not(.app) .w::after{
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1px;
+    --e:rgba(255,255,255,.40); --hi:rgba(255,255,255,.60); --lo:rgba(255,255,255,.04);
+    background:conic-gradient(from 0deg,
+      var(--e) 0deg, var(--e) calc(var(--a) - 16deg), var(--lo) var(--a), var(--e) calc(var(--a) + 16deg),
+      var(--e) calc(180deg - var(--a) - 16deg), var(--hi) calc(180deg - var(--a)), var(--e) calc(180deg - var(--a) + 16deg),
+      var(--e) calc(180deg + var(--a) - 16deg), var(--lo) calc(180deg + var(--a)), var(--e) calc(180deg + var(--a) + 16deg),
+      var(--e) calc(360deg - var(--a) - 16deg), var(--hi) calc(360deg - var(--a)), var(--e) calc(360deg - var(--a) + 16deg),
+      var(--e) 360deg);
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor;mask-composite:exclude;
+  }
+  .w{padding:10px 12px}
+
+  .head{display:flex;align-items:center;gap:7px;height:24px}
+  .lamp{width:6px;height:6px;border-radius:50%;background:var(--faint);flex:0 0 auto}
+  .lamp.on{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+  .lamp.wait{background:var(--warn);box-shadow:0 0 6px var(--warn)}
+  .title{font:600 13px/1 var(--f-round);white-space:nowrap}
+  .seg{margin-left:auto;display:flex;padding:2px;border-radius:999px;background:var(--pill)}
+  .seg button{border:0;background:none;color:var(--muted);font:600 11px/1 var(--f-ui);
+              padding:4px 9px;border-radius:999px;cursor:pointer;text-shadow:inherit}
+  .seg button.on{background:var(--pill-on);color:#1b1d2a;text-shadow:none}
+
+  .wins{margin-top:6px}
+  .win{display:flex;align-items:center;gap:7px;height:22px;padding:0 6px;margin:0 -6px;border-radius:8px}
+  .win.sel{background:rgba(255,255,255,.10)}
+  .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;box-shadow:0 0 5px var(--c)}
+  .name{font:600 12px/1 var(--f-round);white-space:nowrap}
+  .sub{color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1;font-size:11px}
+  .num{font:600 11px/1 var(--f-round);font-variant-numeric:tabular-nums;color:var(--muted)}
+  .hot{color:var(--hot)}
+  .st{width:6px;height:6px;border-radius:50%;flex:0 0 auto;background:var(--faint)}
+  .st.idle{background:var(--text)}
+  .st.busy{background:var(--c);box-shadow:0 0 6px var(--c);animation:pulse 1.4s ease-in-out infinite}
+  .st.dialog{background:var(--warn)}
+  @keyframes pulse{50%{opacity:.35}}
+  .empty{color:var(--muted);font-size:11px;padding:3px 0}
+
+  .ic{flex:0 0 auto;border:0;background:none;color:var(--faint);font:600 12px/1 var(--f-ui);
+      width:20px;height:20px;border-radius:6px;cursor:pointer;padding:0;text-shadow:inherit}
+  .ic:hover{background:var(--pill);color:var(--text)}
+  .ic.on{color:var(--text)}
+  .ic:disabled{opacity:.3;cursor:default;background:none}
+
+  .line{display:flex;align-items:center;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--hair);min-height:26px}
+  .chain{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+  .chip{display:flex;align-items:center;gap:4px;border:0;cursor:pointer;color:var(--text);
+        background:var(--pill);border-radius:999px;padding:3px 8px 3px 6px;font:600 11px/1 var(--f-round);text-shadow:inherit}
+  .chip.off{opacity:.4;text-decoration:line-through}
+  .chip:hover{background:var(--pill-hover)}
+  .sep{color:var(--faint);font-size:10px}
+  .grow{flex:1;min-width:0}
+  .status{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .status b{color:var(--text);font-weight:600}
+  .status.warn b{color:var(--warn)}
+  select.acct{padding:0 2px;font-size:10.5px;background:transparent;color:var(--muted)}
+  select{font:600 11px var(--f-ui);color:var(--text);background:var(--pill);border:0;border-radius:6px;padding:2px 4px}
+  input[type=text]{flex:1;min-width:0;font:12px var(--f-ui);color:var(--text);background:rgba(0,0,0,.18);border:0;
+         border-radius:8px;padding:5px 8px;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.25);-webkit-user-select:text;user-select:text}
+  input::placeholder{color:var(--faint)}
+  .settings{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}
+  [hidden]{display:none!important}
+  :focus{outline:none}
+  :focus-visible{outline:2px solid rgba(255,255,255,.8);outline-offset:1px}
+</style>
+</head>
+<body>
+<div class="w" id="w">
+  <header class="head">
+    <span class="lamp" id="lamp"></span>
+    <span class="title" id="title">Rainbow Relay</span>
+    <div class="seg" id="seg">
+      <button data-mode="off" title="Nothing happens">Off</button>
+      <button data-mode="relay" title="Relay: near the limit the main Claude writes its context and the work moves to the next account in the chain">Relay</button>
+      <button data-mode="orchestrator" title="Orchestrator: one Claude window hands tasks to the others with the rr command">Orchestrator</button>
+    </div>
+  </header>
+
+  <section class="wins" id="wins"></section>
+
+  <!-- relay: chain + settings toggle, then one status line -->
+  <div id="relay" hidden>
+    <div class="line">
+      <div class="chain grow" id="chain"></div>
+      <button class="ic" id="gear" title="Settings">⚙︎</button>
+    </div>
+    <div class="line settings" id="settings" hidden>
+      threshold <select id="threshold"></select>
+      check <select id="checkSec"><option value="120">2 min</option><option value="300">5 min</option>
+        <option value="600">10 min</option><option value="900">15 min</option></select>
+      <label><input type="checkbox" id="autoLaunch"> open windows</label>
+    </div>
+    <div class="line">
+      <div class="status grow" id="relayStatus"></div>
+      <button class="ic" id="handoffNow" title="Hand off now">⇥</button>
+      <button class="ic" id="cancel" title="Cancel handoff">✕</button>
+    </div>
+  </div>
+
+  <!-- orchestrator: one status line; tasks are given in the orchestrator's own Claude window -->
+  <div id="orchestrator" hidden>
+    <div class="line"><div class="status grow" id="condStatus"></div></div>
+  </div>
+
+  <div class="line" id="offLine"><div class="status grow" id="lastLog"></div></div>
+</div>
+
+<script>
+"use strict";
+var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.relay;
+if (bridge) document.documentElement.classList.add("app");
+
+var COLORS = { red:[239,74,52], orange:[247,138,46], yellow:[245,197,66], green:[124,193,78],
+  cyan:[52,174,174], blue:[74,142,214], purple:[150,120,214], pink:[232,110,160], "default":[156,144,131] };
+function col(name){ var c = COLORS[name] || COLORS["default"]; return "rgb(" + c.join(",") + ")"; }
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+function pct(v){ return typeof v === "number" ? Math.round(v) + "%" : "—"; }
+function clock(t){ var d = new Date(t * 1000); return ("0"+d.getHours()).slice(-2) + ":" + ("0"+d.getMinutes()).slice(-2); }
+function mins(sec){ return Math.max(0, Math.round(sec / 60)) + " min"; }
+
+function post(path, body){
+  return fetch(path, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body || {}) })
+    .then(function(r){ return r.json(); }).then(function(r){ load(); return r; });
+}
+
+var S = null, editing = false, showSettings = false;
+
+var PHASES = {
+  idle: "pick the main window ★", working: "working", asked: "writing context…",
+  ready: "finding the next one…", launching: "opening a window…", waiting: "waiting for a limit reset",
+  lost: "main window closed — pick ★"
+};
+var STATES = { idle:"waiting for input", busy:"working", dialog:"dialog open" };
+
+function render(){
+  var s = S, mode = s.mode;
+  [].forEach.call($("seg").children, function(b){ b.classList.toggle("on", b.dataset.mode === mode); });
+  $("lamp").className = "lamp" + (mode === "off" ? "" : ["waiting","asked","lost"].indexOf(s.phase) >= 0 && mode === "relay" ? " wait" : " on");
+  $("relay").hidden = mode !== "relay";
+  $("orchestrator").hidden = mode !== "orchestrator";
+  $("offLine").hidden = mode !== "off";
+
+  var accs = {}; s.accounts.forEach(function(a){ accs[a.id] = a; });
+
+  var h = "";
+  if (!s.windows.length) h = '<div class="empty">No Claude windows — open them from Rainbow Claude.</div>';
+  s.windows.forEach(function(w){
+    var a = accs[w.acc] || {}, c = col(a.color);
+    var isBrain = w.brain;
+    var sel = (mode === "relay" && w.main) || (mode === "orchestrator" && isBrain);
+    var used = Math.max(a.five || 0, a.seven || 0);
+    var act = "";
+    if (mode === "relay")
+      act = '<button class="ic' + (w.main ? " on" : "") + '" data-main="' + w.key + '" title="Make main">' + (w.main ? "★" : "☆") + '</button>';
+    if (mode === "orchestrator") {
+      if (!isBrain) act += '<button class="ic' + (w.worker ? " on" : "") + '" data-worker="' + w.key + '" data-on="' + (w.worker ? 0 : 1) + '" title="Worker">' + (w.worker ? "✓" : "○") + '</button>';
+      if (w.kind !== "app") act += '<button class="ic' + (isBrain ? " on" : "") + '" data-brain="' + w.key + '" title="Make orchestrator">' + (isBrain ? "◉" : "◎") + '</button>';
+    }
+    h += '<div class="win' + (sel ? " sel" : "") + '" style="--c:' + c + '" title="' + esc(STATES[w.state] || w.state) + (w.waitingFor ? " (" + esc(w.waitingFor) + ")" : "") + '">' +
+      '<span class="dot" style="background:' + c + '"></span>' +
+      '<span class="name">' + esc(w.label) + '</span>' +
+      (w.kind === "app"
+        ? '<span class="sub"><select class="acct" data-acct="1" title="Account the Claude app is logged into">' +
+            s.accounts.map(function(x){ return '<option value="' + x.id + '"' + (x.id === w.acc ? " selected" : "") + '>' + esc(x.label) + '</option>'; }).join("") +
+            '</select> · ' + esc(w.visible ? w.cwd : "window in another Space") + (w.task ? " · " + esc(w.task) : "") + '</span>'
+        : '<span class="sub">' + esc(w.short) + ' · ' + esc(w.cwd) + (w.task ? " · " + esc(w.task) : "") + '</span>') +
+      '<span class="num' + (used >= s.threshold ? " hot" : "") + '">' + pct(used) + '</span>' +
+      '<span class="st ' + w.state + '"></span>' + act + '</div>';
+  });
+  if (!(editing && document.activeElement && document.activeElement.dataset.acct)) $("wins").innerHTML = h;
+
+  var last = s.log[s.log.length - 1];
+  var lastTxt = last ? '<span title="' + esc(last.msg) + '">' + clock(last.t) + " · " + esc(last.msg) + '</span>' : "";
+
+  if (mode === "off") $("lastLog").innerHTML = lastTxt || "Pick a mode";
+  if (mode === "relay") renderRelay(s, accs, lastTxt);
+  if (mode === "orchestrator") renderOrchestrator(s, lastTxt);
+}
+
+function renderRelay(s, accs){
+  var h = "";
+  s.chain.forEach(function(c, i){
+    var a = accs[c.id] || { label: c.id };
+    if (i) h += '<span class="sep">›</span>';
+    h += '<button class="chip' + (c.on ? "" : " off") + '" data-toggle="' + i + '" title="Click: on/off in the chain; Option-click: move left">' +
+      '<span class="dot" style="background:' + col(a.color) + ';--c:' + col(a.color) + '"></span>' + esc(a.label) + '</button>';
+  });
+  $("chain").innerHTML = h;
+  $("settings").hidden = !showSettings;
+
+  var st = '<b>' + (PHASES[s.phase] || s.phase) + '</b>';
+  if (s.main && s.phase === "working") {
+    var a = accs[s.main.acc] || {};
+    st += ' · ' + esc(a.label || s.main.acc) + ' ' + pct(Math.max(a.five || 0, a.seven || 0)) + ' / ' + s.threshold + '%';
+  }
+  if (s.phase === "waiting") {
+    var resets = s.accounts.filter(function(x){ return x.resetAt; }).map(function(x){ return x.label + " " + clock(x.resetAt); });
+    st += ' · ' + (resets.join(", ") || "next check in " + mins(s.lastCheck + s.checkSec - s.now));
+  }
+  var el = $("relayStatus");
+  el.innerHTML = st;
+  el.className = "status grow" + (s.phase === "waiting" || s.phase === "lost" ? " warn" : "");
+  el.title = s.current ? "Current context: " + s.current : "";
+  $("handoffNow").disabled = !s.main || s.phase !== "working";
+  $("cancel").hidden = ["asked", "ready", "launching", "waiting"].indexOf(s.phase) < 0;
+
+  if (!editing) {
+    var ts = ""; for (var p = 70; p <= 98; p += (p < 90 ? 5 : 1)) ts += '<option value="' + p + '"' + (p === s.threshold ? " selected" : "") + '>' + p + '%</option>';
+    $("threshold").innerHTML = ts;
+    $("checkSec").value = String(s.checkSec);
+    $("autoLaunch").checked = s.autoLaunch;
+  }
+}
+
+function renderOrchestrator(s, lastTxt){
+  var n = { queued:0, sent:0, done:0 };
+  s.tasks.forEach(function(t){ if (t.status in n) n[t.status]++; });
+  var hasBrain = s.windows.some(function(w){ return w.brain; });
+  $("condStatus").innerHTML = !hasBrain ? "<b>pick the orchestrator ◎</b>" :
+    s.tasks.length ? "<b>tasks</b> · running " + n.sent + " · queued " + n.queued + " · done " + n.done : lastTxt;
+}
+
+document.addEventListener("click", function(e){
+  var b = e.target.closest("button"); if (!b || b.disabled) return;
+  var d = b.dataset;
+  if (d.mode) return post("/api/mode", { mode: d.mode });
+  if (d.main) return post("/api/main", { key: d.main });
+  if (d.brain) return post("/api/orchestrator/start", { brain: d.brain });
+  if (d.worker) return post("/api/worker", { key: d.worker, on: d.on === "1" });
+  if (d.toggle) {
+    var ch = S.chain.map(function(c){ return { id: c.id, on: c.on }; });
+    var i = +d.toggle;
+    if (e.altKey) { if (i > 0) ch.splice(i - 1, 0, ch.splice(i, 1)[0]); }
+    else ch[i].on = !ch[i].on;
+    return post("/api/chain", { chain: ch });
+  }
+  if (b.id === "gear") { showSettings = !showSettings; return render(); }
+  if (b.id === "handoffNow") return post("/api/handoff-now");
+  if (b.id === "cancel") return post("/api/cancel");
+});
+document.addEventListener("change", function(e){
+  if (e.target.dataset && e.target.dataset.acct) { editing = false; post("/api/settings", { appAccount: e.target.value }); }
+});
+document.addEventListener("focusin", function(e){ if (e.target.dataset && e.target.dataset.acct) editing = true; });
+document.addEventListener("focusout", function(e){ if (e.target.dataset && e.target.dataset.acct) editing = false; });
+["threshold", "checkSec", "autoLaunch"].forEach(function(id){
+  $(id).addEventListener("focus", function(){ editing = true; });
+  $(id).addEventListener("blur", function(){ editing = false; });
+  $(id).addEventListener("change", function(){
+    post("/api/settings", { threshold: +$("threshold").value, checkSec: +$("checkSec").value, autoLaunch: $("autoLaunch").checked });
+  });
+});
+
+function load(){
+  fetch("/api/state", { cache:"no-store" }).then(function(r){ return r.json(); })
+    .then(function(s){ S = s; render(); }).catch(function(){});
+}
+load();
+setInterval(load, 1500);
+
+function reportSize(){
+  var r = $("w").getBoundingClientRect();
+  $("w").style.setProperty("--a", (Math.atan2(r.width, r.height) * 180 / Math.PI).toFixed(1) + "deg");
+  if (bridge) bridge.postMessage({ type: "size", height: Math.ceil(r.height) });
+}
+if (window.ResizeObserver) new ResizeObserver(reportSize).observe($("w"));
+</script>
+</body>
+</html>
