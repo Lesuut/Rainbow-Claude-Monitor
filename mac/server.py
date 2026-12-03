@@ -503,7 +503,11 @@ def session_state(acc):
         if s.get("status") == "busy":
             res["busy"] = True
         res["windows"].append({
-            "pid": pid, "status": "busy" if s.get("status") == "busy" else "idle",
+            # Claude Code writes busy / shell (running a command) / idle / waiting
+            # (blocked on the user: a permission prompt or a question; see waitingFor).
+            "pid": pid,
+            "status": {"busy": "busy", "shell": "busy", "waiting": "waiting"}.get(s.get("status"), "idle"),
+            "waitingFor": s.get("waitingFor") or "" if s.get("status") == "waiting" else "",
             "name": s.get("name") or "", "cwd": s.get("cwd") or "",
             "startedAt": s.get("startedAt") or 0,
         })

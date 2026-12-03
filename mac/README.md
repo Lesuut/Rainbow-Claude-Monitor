@@ -128,8 +128,9 @@ Diagnostics, with no tokens in them: <http://127.0.0.1:8777/api/debug>.
 
 Every Mac user runs their own server on port 8777 + (UID - 501); `install.sh` pins it in
 `config.json`. `GET /api/windows` lists that user's open Claude Code windows
-(`{"uid", "windows": [{"pid", "status": "busy"|"idle", "name", "cwd", "account"}]}`), so a widget in
-another user's session can show which windows work and which wait.
+(`{"uid", "windows": [{"pid", "status": "busy"|"waiting"|"idle", "waitingFor", "name", "cwd", "account"}]}`), so a widget in
+another user's session can show which windows work, which are idle and which are blocked on the
+user (`waiting`: a permission prompt or a question).
 Logs are in `~/Library/Logs/RainbowClaude/`.
 
 ## Files
