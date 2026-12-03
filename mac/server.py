@@ -43,6 +43,9 @@ HOME = os.path.expanduser("~")
 CONFIG_PATH = os.path.join(ROOT, "config.json")
 EXAMPLE_PATH = os.path.join(ROOT, "config.example.json")
 COLORS_PATH = os.path.join(ROOT, "colors.json")
+# Last good limits per account (percent + reset time only, never the token),
+# shown after a reboot until the first live request succeeds.
+SAVED_USAGE_PATH = os.path.join(ROOT, "usage-saved.json")
 WIDGET_PATH = os.path.join(ROOT, "widget.html")
 # The original full-screen panel: next to this file after install, one folder
 # up when run straight from the repository.
@@ -137,6 +140,9 @@ _usage = CFG.get("usage") or {}
 USAGE_SOURCE = _usage.get("source", "auto")
 LIVE_OK_SEC = int(_usage.get("liveOkSec", 120))
 LIVE_BAD_SEC = int(_usage.get("liveBadSec", 600))
+# No token yet, an expired one, or no network (right after boot or wake):
+# nothing was asked of the API, so try again soon instead of after liveBadSec.
+LIVE_RETRY_SEC = int(_usage.get("liveRetrySec", 20))
 
 _launch = CFG.get("launch") or {}
 AUTO_COLOR = bool(_launch.get("autoColor", True))
@@ -366,6 +372,39 @@ _live_lock = threading.Lock()
 _refresh = threading.Event()
 
 
+def load_saved_usage():
+    try:
+        with open(SAVED_USAGE_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+_saved = load_saved_usage()
+
+
+def save_usage(aid, st):
+    util = {k: st["util"][k] for k in ("five_hour", "seven_day") if st["util"].get(k)}
+    with _live_lock:
+        _saved[aid] = {"atMs": st["atMs"], "util": util}
+        snapshot = json.dumps(_saved)
+    try:
+        tmp = SAVED_USAGE_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(snapshot)
+        os.replace(tmp, SAVED_USAGE_PATH)
+    except OSError as e:
+        log("could not save usage: %s" % e)
+
+
+def retry_ttl(st):
+    if st["ok"]:
+        return LIVE_OK_SEC
+    # An HTTP answer (401, 429...) means the API was reached - back off.
+    return LIVE_BAD_SEC if st["status"] else LIVE_RETRY_SEC
+
+
 def usage_loop():
     """Polls every account on its own TTL, so /api/stats never waits on the network."""
     while True:
@@ -379,12 +418,14 @@ def usage_loop():
             with _live_lock:
                 hit = _live.get(acc["id"])
             if hit:
-                ttl = LIVE_OK_SEC if hit["ok"] else LIVE_BAD_SEC
+                ttl = retry_ttl(hit)
                 if now_ms() - hit["atMs"] < ttl * 1000:
                     continue
             fresh = poll_live(acc)
             with _live_lock:
                 _live[acc["id"]] = fresh
+            if fresh["ok"]:
+                save_usage(acc["id"], fresh)
         _refresh.wait(5)
         _refresh.clear()
 
@@ -436,7 +477,7 @@ def pid_alive(pid):
 
 
 def session_state(acc):
-    res = {"running": 0, "busy": False, "status": "off", "pids": []}
+    res = {"running": 0, "busy": False, "status": "off", "pids": [], "windows": []}
     sdir = os.path.join(acc["dir"], "sessions")
     try:
         names = os.listdir(sdir)
@@ -461,6 +502,12 @@ def session_state(acc):
         res["pids"].append(pid)
         if s.get("status") == "busy":
             res["busy"] = True
+        res["windows"].append({
+            "pid": pid, "status": "busy" if s.get("status") == "busy" else "idle",
+            "name": s.get("name") or "", "cwd": s.get("cwd") or "",
+            "startedAt": s.get("startedAt") or 0,
+        })
+    res["windows"].sort(key=lambda w: w["startedAt"])
     res["status"] = "busy" if res["busy"] else ("idle" if res["running"] else "off")
     return res
 
@@ -594,20 +641,42 @@ on run argv
   set winTitle to item 2 of argv
   set wasRunning to application "Terminal" is running
   tell application "Terminal"
-    if wasRunning then
-      set t to do script cmd
-    else
-      activate
-      delay 0.4
-      set t to do script cmd in window 1
-    end if
+    set t to do script cmd
+    set myTty to tty of t
     set custom title of t to winTitle
     set title displays custom title of t to true
     activate
-    return tty of t
+    if wasRunning then return myTty
+    return myTty & " cold"
   end tell
 end run
 '''
+
+# A cold Terminal also opens its own startup window, and right after boot it
+# can land a few seconds after ours. Idle one-tab windows other than ours go.
+CLOSE_EXTRA_TERMINAL = r'''
+on run argv
+  set myTty to item 1 of argv
+  tell application "Terminal"
+    repeat with w in windows
+      try
+        set wt to selected tab of w
+        if tty of wt is not myTty and not (busy of wt) and (count of tabs of w) is 1 then close w
+      end try
+    end repeat
+  end tell
+end run
+'''
+
+
+def close_extra_terminal(tty):
+    for _ in range(12):
+        time.sleep(0.5)
+        try:
+            subprocess.run(["/usr/bin/osascript", "-e", CLOSE_EXTRA_TERMINAL, tty],
+                           capture_output=True, text=True, timeout=10)
+        except Exception:
+            pass
 
 
 OPEN_IN_ITERM = r'''
@@ -648,6 +717,9 @@ def launch(acc):
         r = subprocess.run(["/usr/bin/osascript", "-e", OPEN_IN_ITERM if USE_ITERM else OPEN_IN_TERMINAL, cmd, title],
                            capture_output=True, text=True, timeout=20)
         tty = r.stdout.strip() if r.returncode == 0 else None
+        if tty and tty.endswith(" cold"):
+            tty = tty[:-5]
+            threading.Thread(target=close_extra_terminal, args=(tty,), daemon=True).start()
         err = r.stderr.strip() if r.returncode != 0 else None
     except Exception as e:
         tty, err = None, str(e)
@@ -739,7 +811,11 @@ def account_usage(acc, colors):
         res["source"], res["fetchedAtMs"], util = "api", live["atMs"], live["util"]
     else:
         res["error"] = live["err"] if live else None
-        if USAGE_SOURCE != "api" and data and data.get("cachedUsageUtilization"):
+        with _live_lock:
+            saved = _saved.get(acc["id"])
+        if USAGE_SOURCE == "auto" and saved and saved.get("util"):
+            res["source"], res["fetchedAtMs"], util = "cache", saved.get("atMs"), saved["util"]
+        elif USAGE_SOURCE != "api" and data and data.get("cachedUsageUtilization"):
             cu = data["cachedUsageUtilization"]
             res["source"], res["fetchedAtMs"], util = "cache", cu.get("fetchedAtMs"), cu.get("utilization")
     if util:
@@ -762,6 +838,18 @@ def stats():
         "sun": sun_times(),
         "accounts": [account_usage(a, colors) for a in ACCOUNTS],
     }
+
+
+def windows_feed():
+    """Cheap feed of every open Claude Code window of this Mac user, one entry
+    per window. Other users' widgets (User Sessions) poll it over loopback,
+    so it carries the uid to prove whose server answered."""
+    out = []
+    for a in ACCOUNTS:
+        for w in session_state(a)["windows"]:
+            out.append(dict(w, account=a["id"]))
+    out.sort(key=lambda w: w["startedAt"])
+    return {"uid": os.getuid(), "nowMs": now_ms(), "windows": out}
 
 
 def debug():
@@ -827,6 +915,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(UI)
             if p == "/api/stats":
                 return self.json(stats())
+            if p == "/api/windows":
+                return self.json(windows_feed())
             if p == "/api/debug":
                 return self.json(debug())
             if p == "/api/refresh":

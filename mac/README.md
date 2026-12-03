@@ -87,8 +87,11 @@ Run `./install.sh` again to regenerate the aliases.
   opened later are painted with it, and `/color` goes to every window of that
   account that is open now, in iTerm2 or Terminal.
 - The card glows while Claude is working and blinks when a turn ends.
-  `cache · 3h ago` means the live request failed and the numbers come from
-  Claude's own cache. Hover the note to see why.
+  `cache · 3h ago` means the live request failed and the numbers are the last
+  good ones (kept in `usage-saved.json`, so they survive a reboot). Hover the
+  note to see why. After a night off the token has expired; the bars show the
+  saved numbers until Claude refreshes the token on its first request, and the
+  server checks again every 20 s.
 - The chime plays at a fixed 10% volume; there is no slider. To use your own
   sound, put `custom.wav` (or `.mp3`, `.aiff`, `.m4a`) into
   `~/Library/Application Support/RainbowClaude/`.
@@ -116,12 +119,17 @@ closed.
 
 | What | Source |
 |---|---|
-| limits | `GET api.anthropic.com/api/oauth/usage` with the account's OAuth token from the Keychain, every 2 min; fallback: `cachedUsageUtilization` in the account's `.claude.json` |
+| limits | `GET api.anthropic.com/api/oauth/usage` with the account's OAuth token from the Keychain, every 2 min; fallback: last good numbers in `usage-saved.json`, then `cachedUsageUtilization` in the account's `.claude.json` |
 | working / waiting | `<configDir>/sessions/<pid>.json`, counted only while the pid is alive |
 | CPU | Mach `host_statistics(HOST_CPU_LOAD_INFO)`, sampled once a second |
 | memory | `host_statistics64(HOST_VM_INFO64)`: app memory + wired + compressed, the same "Memory Used" figure as Activity Monitor |
 
 Diagnostics, with no tokens in them: <http://127.0.0.1:8777/api/debug>.
+
+Every Mac user runs their own server on port 8777 + (UID - 501); `install.sh` pins it in
+`config.json`. `GET /api/windows` lists that user's open Claude Code windows
+(`{"uid", "windows": [{"pid", "status": "busy"|"idle", "name", "cwd", "account"}]}`), so a widget in
+another user's session can show which windows work and which wait.
 Logs are in `~/Library/Logs/RainbowClaude/`.
 
 ## Files

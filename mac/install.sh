@@ -61,12 +61,29 @@ def strip(n):
     if isinstance(n, list): return [strip(v) for v in n]
     return n
 cfg = strip(json.load(open(os.path.join(d, "config.example.json"), encoding="utf-8")))
+# Every Mac user runs their own server; with fast user switching several run
+# at once, so each user gets their own port (the first user keeps 8777).
+cfg["port"] = 8777 + max(0, os.getuid() - 501)
 json.dump(cfg, open(os.path.join(d, "config.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
 EOF
   print "    wrote config.json from config.example.json"
 else
   print "    kept your config.json"
+  # Older installs gave every user 8777, so the second user's server could not
+  # listen. Pin the per-user port (8777 + uid - 501) in the kept config too.
+  /usr/bin/python3 - "$DATA/config.json" <<'EOF'
+import json, os, sys
+p = sys.argv[1]
+cfg = json.load(open(p, encoding="utf-8"))
+want = 8777 + max(0, os.getuid() - 501)
+if cfg.get("port") != want:
+    cfg["port"] = want
+    json.dump(cfg, open(p, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    print("    port fixed to %d" % want)
+EOF
 fi
+PORT=$(/usr/bin/python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1])).get("port") or 8777))' "$DATA/config.json")
+print "    port: $PORT"
 
 if (( WANT_WIDGET )); then
   step "Building the widget app"
@@ -104,7 +121,7 @@ if (( WANT_PANEL )); then
   step "Building the browser launcher"
   rm -rf "$PANEL_APP"
   /usr/bin/osacompile -o "$PANEL_APP" \
-    -e 'do shell script "/usr/bin/open http://127.0.0.1:8777/panel"' >/dev/null
+    -e "do shell script \"/usr/bin/open http://127.0.0.1:$PORT/panel\"" >/dev/null
   print "    $PANEL_APP (Spotlight: \"Rainbow Claude Panel\")"
 else
   rm -rf "$PANEL_APP"
@@ -142,6 +159,7 @@ cat > "$AGENTS/$WIDGET_LABEL.plist" <<EOF
   <key>ProgramArguments</key>
   <array>
     <string>$APP/Contents/MacOS/RainbowClaude</string>
+    <string>http://127.0.0.1:$PORT/</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
@@ -156,8 +174,16 @@ for label in $SERVER_LABEL $WIDGET_LABEL; do
 done
 pkill -f "$DATA/server.py" 2>/dev/null || true
 sleep 0.5
-launchctl bootstrap "gui/$UID" "$AGENTS/$SERVER_LABEL.plist"
-(( WANT_WIDGET )) && launchctl bootstrap "gui/$UID" "$AGENTS/$WIDGET_LABEL.plist"
+# A user who is not logged in has no GUI session yet; the agents then start
+# at their next login.
+if launchctl print "gui/$UID" >/dev/null 2>&1; then
+  launchctl bootstrap "gui/$UID" "$AGENTS/$SERVER_LABEL.plist" || print "    server starts at next login"
+  if (( WANT_WIDGET )); then
+    launchctl bootstrap "gui/$UID" "$AGENTS/$WIDGET_LABEL.plist" || print "    widget starts at next login"
+  fi
+else
+  print "    not logged in: starts at next login"
+fi
 
 step "Registering the finish chime (Stop hook) in every account"
 /usr/bin/python3 - "$DATA/config.json" "$DATA/done-sound.sh" <<'EOF'
@@ -188,9 +214,9 @@ for a in cfg.get("accounts", []):
 EOF
 
 step "Adding claude-<account> aliases to ~/.zshrc"
-/usr/bin/python3 - "$DATA/config.json" "$HOME/.zshrc" <<'EOF'
+/usr/bin/python3 - "$DATA/config.json" "$HOME/.zshrc" "$PORT" <<'EOF'
 import json, os, shlex, sys
-cfg_path, rc = sys.argv[1], sys.argv[2]
+cfg_path, rc, port = sys.argv[1], sys.argv[2], sys.argv[3]
 home = os.path.expanduser("~")
 cfg = json.load(open(cfg_path, encoding="utf-8"))
 lines = ["# >>> rainbow-claude >>>",
@@ -202,7 +228,7 @@ for a in cfg.get("accounts", []):
     else:
         cmd = "CLAUDE_CONFIG_DIR=%s claude" % shlex.quote(d)
     lines.append("alias claude-%s=%s" % (a["id"], shlex.quote(cmd)))
-lines.append("alias rainbow-claude='open http://127.0.0.1:8777/panel'")
+lines.append("alias rainbow-claude='open http://127.0.0.1:%s/panel'" % port)
 lines.append("# <<< rainbow-claude <<<")
 block = "\n".join(lines) + "\n"
 text = open(rc, encoding="utf-8").read() if os.path.exists(rc) else ""
@@ -218,8 +244,8 @@ EOF
 
 step "Done"
 (( WANT_WIDGET )) && print "    widget:  sits on the desktop; drag it by the title, menu under the gauge icon in the menu bar"
-print "    panel:   http://127.0.0.1:8777/panel  (Rainbow Claude Panel.app or \`rainbow-claude\` in a new shell)"
+print "    panel:   http://127.0.0.1:$PORT/panel  (Rainbow Claude Panel.app or \`rainbow-claude\` in a new shell)"
 print "    config:  $DATA/config.json   (then: launchctl kickstart -k gui/$UID/$SERVER_LABEL)"
 print "    logs:    $LOGS"
-(( WANT_PANEL )) && /usr/bin/open "http://127.0.0.1:8777/panel"
+(( WANT_PANEL )) && [[ -z ${SUDO_USER:-} ]] && /usr/bin/open "http://127.0.0.1:$PORT/panel"
 exit 0
