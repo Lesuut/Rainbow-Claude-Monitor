@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""rr - the Rainbow Relay command for Claude windows (and for you).
+"""rr - the Rainbow Flow command for Claude windows (and for you).
 
   rr workers                       who can take a task, and who is free
   rr send <worker|any> "text"      give a task (or: -f file.md, or text on stdin)
@@ -23,7 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-DATA = os.environ.get("RAINBOW_RELAY_HOME") or os.path.expanduser("~/.rainbow-relay")
+DATA = os.environ.get("RAINBOW_FLOW_HOME") or os.path.expanduser("~/.rainbow-flow")
 
 
 def port():
@@ -48,7 +48,7 @@ def call(path, body=None):
         except ValueError:
             return {"ok": False, "error": "HTTP %d" % e.code}
     except urllib.error.URLError:
-        die("Rainbow Relay не запущен (порт %d). Запусти приложение Rainbow Relay." % port())
+        die("Rainbow Flow не запущен (порт %d). Запусти приложение Rainbow Flow." % port())
 
 
 def die(msg, code=1):

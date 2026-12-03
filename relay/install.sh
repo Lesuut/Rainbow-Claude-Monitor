@@ -1,12 +1,12 @@
 #!/bin/zsh
-# Installs Rainbow Relay for the current Mac user:
-#   1. copies the server, page, rr command and protocol files to ~/.rainbow-relay
+# Installs Rainbow Flow for the current Mac user:
+#   1. copies the server, page, rr command and protocol files to ~/.rainbow-flow
 #      (launchd agents cannot read ~/Desktop without a privacy prompt)
-#   2. builds the control window into ~/Applications/Rainbow Relay.app
+#   2. builds the control window into ~/Applications/Rainbow Flow.app
 #   3. registers LaunchAgents so the server and the window start at login
 #   4. links `rr` into ~/.local/bin
 #   5. lets every Claude account (from Rainbow Claude's config) run `rr` and
-#      read/write ~/.rainbow-relay without asking each time
+#      read/write ~/.rainbow-flow without asking each time
 #
 # Needs Rainbow Claude (widgets/Rainbow-Claude-Monitor/mac) installed: the
 # account list and the limits come from it.
@@ -15,15 +15,27 @@
 set -euo pipefail
 
 HERE=${0:A:h}
-DATA="$HOME/.rainbow-relay"
-APP="$HOME/Applications/Rainbow Relay.app"
+DATA="$HOME/.rainbow-flow"
+APP="$HOME/Applications/Rainbow Flow.app"
 AGENTS="$HOME/Library/LaunchAgents"
-LOGS="$HOME/Library/Logs/RainbowRelay"
-SERVER_LABEL="com.rainbowrelay.server"
-WINDOW_LABEL="com.rainbowrelay.window"
+LOGS="$HOME/Library/Logs/RainbowFlow"
+SERVER_LABEL="com.rainbowflow.server"
+WINDOW_LABEL="com.rainbowflow.window"
 PORT=$(( 8790 + (UID > 501 ? UID - 501 : 0) ))
 
 step() { print -P "%F{cyan}==>%f $1"; }
+
+# The program used to be called Rainbow Relay: stop it and move its data over.
+for label in com.rainbowrelay.server com.rainbowrelay.window; do
+  launchctl bootout "gui/$UID/$label" 2>/dev/null || true
+  rm -f "$AGENTS/$label.plist"
+done
+rm -rf "$HOME/Applications/Rainbow Relay.app" "$HOME/Library/Logs/RainbowRelay"
+if [[ -d "$HOME/.rainbow-relay" && ! -e "$DATA" ]]; then
+  step "Moving ~/.rainbow-relay to $DATA (old name Rainbow Relay)"
+  mv "$HOME/.rainbow-relay" "$DATA"
+  rm -rf "$DATA/app"
+fi
 
 step "Copying files to $DATA"
 mkdir -p "$DATA"/{app,protocol,transfer,backups,tasks,results} "$LOGS" "$AGENTS" "$HOME/Applications" "$HOME/.local/bin"
@@ -36,16 +48,16 @@ print "    rr -> $HOME/.local/bin/rr"
 step "Building the window app"
 mkdir -p "$APP/Contents/MacOS"
 /usr/bin/swiftc -O -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \
-  "$HERE"/window/*.swift -o "$APP/Contents/MacOS/RainbowRelay"
+  "$HERE"/window/*.swift -o "$APP/Contents/MacOS/RainbowFlow"
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>com.rainbowrelay.window</string>
-  <key>CFBundleName</key><string>Rainbow Relay</string>
-  <key>CFBundleDisplayName</key><string>Rainbow Relay</string>
-  <key>CFBundleExecutable</key><string>RainbowRelay</string>
+  <key>CFBundleIdentifier</key><string>com.rainbowflow.window</string>
+  <key>CFBundleName</key><string>Rainbow Flow</string>
+  <key>CFBundleDisplayName</key><string>Rainbow Flow</string>
+  <key>CFBundleExecutable</key><string>RainbowFlow</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
@@ -83,7 +95,7 @@ cat > "$AGENTS/$WINDOW_LABEL.plist" <<EOF
 <dict>
   <key>Label</key><string>$WINDOW_LABEL</string>
   <key>ProgramArguments</key>
-  <array><string>$APP/Contents/MacOS/RainbowRelay</string><string>http://127.0.0.1:$PORT/</string></array>
+  <array><string>$APP/Contents/MacOS/RainbowFlow</string><string>http://127.0.0.1:$PORT/</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>ProcessType</key><string>Interactive</string>
@@ -94,7 +106,7 @@ EOF
 for label in $SERVER_LABEL $WINDOW_LABEL; do
   launchctl bootout "gui/$UID/$label" 2>/dev/null || true
 done
-pkill -f "rainbow-relay/relay.py" 2>/dev/null || true
+pkill -f "rainbow-flow/relay.py" 2>/dev/null || true
 pkill -f "$DATA/app/relay.py" 2>/dev/null || true
 sleep 0.5
 if launchctl print "gui/$UID" >/dev/null 2>&1; then
@@ -104,7 +116,7 @@ else
   print "    not logged in: starts at next login"
 fi
 
-step "Allowing rr and ~/.rainbow-relay in every Claude account"
+step "Allowing rr and ~/.rainbow-flow in every Claude account"
 /usr/bin/python3 - <<'EOF'
 import json, os
 home = os.path.expanduser("~")
@@ -113,7 +125,7 @@ try:
     accounts = json.load(open(cfg_path, encoding="utf-8")).get("accounts", [])
 except (OSError, ValueError):
     accounts = [{"configDir": "~/.claude"}]
-rules = ["Bash(rr:*)", "Read(~/.rainbow-relay/**)", "Write(~/.rainbow-relay/**)", "Edit(~/.rainbow-relay/**)"]
+rules = ["Bash(rr:*)", "Read(~/.rainbow-flow/**)", "Write(~/.rainbow-flow/**)", "Edit(~/.rainbow-flow/**)"]
 for a in accounts:
     d = os.path.normpath(os.path.join(home, os.path.expanduser(a["configDir"])))
     path = os.path.join(d, "settings.json")
@@ -125,9 +137,12 @@ for a in accounts:
             print("    skipped %s: not valid JSON" % path)
             continue
     allow = settings.setdefault("permissions", {}).setdefault("allow", [])
+    old = [r for r in allow if "~/.rainbow-relay/" in r]  # rules of the old name, Rainbow Relay
+    for r in old:
+        allow.remove(r)
     added = [r for r in rules if r not in allow]
     allow.extend(added)
-    if added:
+    if added or old:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(settings, f, indent=2, ensure_ascii=False)
             f.write("\n")
@@ -138,7 +153,7 @@ EOF
 ln -sfn "$DATA" "$HERE/data-$USER" 2>/dev/null || true
 
 step "Done"
-print "    window:  ~/Applications/Rainbow Relay.app (starts at login; menu under the ⇄ icon in the menu bar)"
+print "    window:  ~/Applications/Rainbow Flow.app (starts at login; menu under the ⇄ icon in the menu bar)"
 print "    data:    $DATA  (transfer/, backups/, tasks/, results/)"
 print "    command: rr --help"
 print "    logs:    $LOGS"

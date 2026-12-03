@@ -1,13 +1,13 @@
-# Rainbow Relay — project context
+# Rainbow Flow — project context
 
-Read this first when asked to change Rainbow Relay. The user's own description (README.md, in Russian) covers usage;
+Read this first when asked to change Rainbow Flow. The user's own description (README.md, in Russian) covers usage;
 this file covers purpose, design and the decisions behind it.
 
 ## Why it exists
 
 The user has two personal Claude accounts (more can be added) and runs Claude Code in iTerm2 windows,
 one or more per account. Rainbow Claude (`../Rainbow-Claude-Monitor/mac`) already shows each account's limits.
-Rainbow Relay acts on them. It lets work continue when one account runs out, and lets several windows work as a team.
+Rainbow Flow acts on them. It lets work continue when one account runs out, and lets several windows work as a team.
 
 - **Relay** ("Эстафета"): one window is the main one. When its account crosses the threshold (default 90 % of the
   5-hour or 7-day window), the window is told to write its full working context to a Markdown file and stop.
@@ -43,13 +43,13 @@ window/       claudeapp.swift — Accessibility agent for the Claude desktop app
               main.swift — borderless NSPanel + transparent WKWebView, menu bar item (⇄); derived from the Rainbow Claude widget
 rr            CLI for the brain (and the user), talks to the server over HTTP
 protocol/     HANDOFF.md (handoff template), ORCHESTRATOR.md (brain rules + rr), WORKER.md (worker rules) — read by Claude
-sign.sh       signs the app with the local "Rainbow Relay Local" certificate (created once), keeping Accessibility
+sign.sh       signs the app with the local "Rainbow Flow Local" certificate (created once), keeping Accessibility
 docs/guide.html  illustrated guide for the user (Russian): screenshots of every state, numbered callouts
-install.sh    copies to ~/.rainbow-relay/app, builds ~/Applications/Rainbow Relay.app, LaunchAgents
-              com.rainbowrelay.server / .window, links ~/.local/bin/rr, adds allow rules to every account's settings.json
+install.sh    copies to ~/.rainbow-flow/app, builds ~/Applications/Rainbow Flow.app, LaunchAgents
+              com.rainbowflow.server / .window, links ~/.local/bin/rr, adds allow rules to every account's settings.json
 ```
 
-The runtime is in `~/.rainbow-relay/` (`app/`, `protocol/`, `transfer/`, `backups/`, `tasks/`, `results/`, `state.json`,
+The runtime is in `~/.rainbow-flow/` (`app/`, `protocol/`, `transfer/`, `backups/`, `tasks/`, `results/`, `state.json`,
 `log.jsonl`, `port`). It is outside ~/Desktop on purpose: launchd agents cannot read Desktop without a privacy prompt,
 and the path has no spaces, so permission rules stay simple.
 
@@ -81,8 +81,9 @@ and the path has no spaces, so permission rules stay simple.
 `ready` → the first account in chain order after the current one that is under the threshold:
 - an idle window of that account → `feed()`: move the file to `backups/`, type `[RR CONTINUE]` with its path;
   the new window becomes main → `working`;
-- no window of that account → open one in the same cwd (if `autoLaunch`) → `launching`;
 - otherwise → `waiting`, re-checked every `checkSec`.
+- Rainbow Flow never opens windows itself (user requirement, 2026-10-03): it only types into windows the user
+  opened. An open window counts however long it has been idle (no `updatedAt` cutoff; the pid must still be `claude`).
 
 A complete `*.md` dropped into `transfer/` by hand is adopted too. ⇥ (Hand off now) forces the request; ✕ cancels.
 
@@ -97,7 +98,7 @@ collected them (`rr wait` / `rr result`). `[RR ORCHESTRATOR]` starts the brain a
 ### The Claude desktop app (`window/claudeapp.swift`)
 
 The app is Electron with fuses off (no `--inspect`, no Node), so there is no AppleScript and no debug port.
-The Rainbow Relay window app (`ClaudeAppAgent`) drives it through Accessibility. A bundle can hold that permission;
+The Rainbow Flow window app (`ClaudeAppAgent`) drives it through Accessibility. A bundle can hold that permission;
 python3 under launchd cannot hold it cleanly.
 
 - Every 2 s it POSTs `/api/app/report` with `running`, `visible`, `busy`, `count`, `lastFrom`, `answer`, `title`, `trusted`.
@@ -120,7 +121,7 @@ python3 under launchd cannot hold it cleanly.
 - The app gets prompts inline (task body, HANDOFF template, handoff contents), because it cannot read local files.
   The handoff it writes in chat is saved by the engine to `transfer/`. It cannot be the orchestrator (no `rr`).
 - `state.appAccount` = the account the app is logged into (picker in the app's row). It drives limits.
-- Accessibility is tied to the code signature. `sign.sh` signs with a self-signed "Rainbow Relay Local" identity
+- Accessibility is tied to the code signature. `sign.sh` signs with a self-signed "Rainbow Flow Local" identity
   from the login keychain, so the grant survives rebuilds. With an ad-hoc signature it silently stops after every build.
 
 ## Message tags typed into windows
@@ -130,7 +131,7 @@ The file markers are `<!-- RR:END -->` (handoff complete) and `<!-- RR:DONE -->`
 
 ## Testing
 
-- Run the server straight from the repo: `python3 relay.py`. It uses `~/.rainbow-relay` for data, port 8790.
+- Run the server straight from the repo: `python3 relay.py`. It uses `~/.rainbow-flow` for data, port 8790.
 - Run the window: `open -a ~/Applications/Rainbow\ Relay.app --args http://127.0.0.1:8790/`.
 - Use the user's real windows (they open extra Claude windows on purpose for tests). Typical setup: the developing
   session = brain, other windows = workers.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Rainbow Relay</title>
+<title>Rainbow Flow</title>
 <style>
   /* Same Clear glass as the Rainbow Claude widget: white ink on a faint pane.
      Kept dense on purpose: one header row, one line per window, one status line. */
@@ -97,7 +97,7 @@
 <div class="w" id="w">
   <header class="head">
     <span class="lamp" id="lamp"></span>
-    <span class="title" id="title">Rainbow Relay</span>
+    <span class="title" id="title">Rainbow Flow</span>
     <div class="seg" id="seg">
       <button data-mode="off" title="Nothing happens">Off</button>
       <button data-mode="relay" title="Relay: near the limit the main Claude writes its context and the work moves to the next account in the chain">Relay</button>
@@ -117,7 +117,6 @@
       threshold <select id="threshold"></select>
       check <select id="checkSec"><option value="120">2 min</option><option value="300">5 min</option>
         <option value="600">10 min</option><option value="900">15 min</option></select>
-      <label><input type="checkbox" id="autoLaunch"> open windows</label>
     </div>
     <div class="line">
       <div class="status grow" id="relayStatus"></div>
@@ -157,7 +156,7 @@ var S = null, editing = false, showSettings = false;
 
 var PHASES = {
   idle: "pick the main window ★", working: "working", asked: "writing context…",
-  ready: "finding the next one…", launching: "opening a window…", waiting: "waiting for a limit reset",
+  ready: "finding the next one…", waiting: "waiting for a limit reset",
   lost: "main window closed — pick ★"
 };
 var STATES = { idle:"waiting for input", busy:"working", dialog:"dialog open" };
@@ -232,13 +231,12 @@ function renderRelay(s, accs){
   el.className = "status grow" + (s.phase === "waiting" || s.phase === "lost" ? " warn" : "");
   el.title = s.current ? "Current context: " + s.current : "";
   $("handoffNow").disabled = !s.main || s.phase !== "working";
-  $("cancel").hidden = ["asked", "ready", "launching", "waiting"].indexOf(s.phase) < 0;
+  $("cancel").hidden = ["asked", "ready", "waiting"].indexOf(s.phase) < 0;
 
   if (!editing) {
     var ts = ""; for (var p = 70; p <= 98; p += (p < 90 ? 5 : 1)) ts += '<option value="' + p + '"' + (p === s.threshold ? " selected" : "") + '>' + p + '%</option>';
     $("threshold").innerHTML = ts;
     $("checkSec").value = String(s.checkSec);
-    $("autoLaunch").checked = s.autoLaunch;
   }
 }
 
@@ -273,11 +271,11 @@ document.addEventListener("change", function(e){
 });
 document.addEventListener("focusin", function(e){ if (e.target.dataset && e.target.dataset.acct) editing = true; });
 document.addEventListener("focusout", function(e){ if (e.target.dataset && e.target.dataset.acct) editing = false; });
-["threshold", "checkSec", "autoLaunch"].forEach(function(id){
+["threshold", "checkSec"].forEach(function(id){
   $(id).addEventListener("focus", function(){ editing = true; });
   $(id).addEventListener("blur", function(){ editing = false; });
   $(id).addEventListener("change", function(){
-    post("/api/settings", { threshold: +$("threshold").value, checkSec: +$("checkSec").value, autoLaunch: $("autoLaunch").checked });
+    post("/api/settings", { threshold: +$("threshold").value, checkSec: +$("checkSec").value });
   });
 });
 

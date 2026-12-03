@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rainbow Relay - hands work between Claude Code windows of different accounts.
+"""Rainbow Flow - hands work between Claude Code windows of different accounts.
 
 A local HTTP server (127.0.0.1) plus an engine loop. It sees every open Claude
 Code window of every account listed in Rainbow Claude's config, can type a
@@ -30,7 +30,6 @@ import glob
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import threading
@@ -40,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOME = os.path.expanduser("~")
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA = os.environ.get("RAINBOW_RELAY_HOME") or os.path.join(HOME, ".rainbow-relay")
+DATA = os.environ.get("RAINBOW_FLOW_HOME") or os.path.join(HOME, ".rainbow-flow")
 PROTOCOL = os.path.join(DATA, "protocol")
 TRANSFER = os.path.join(DATA, "transfer")
 BACKUPS = os.path.join(DATA, "backups")
@@ -110,7 +109,6 @@ DEFAULT_STATE = {
     "mode": "off",            # off | relay | orchestrator
     "threshold": 90,          # percent of the 5-hour or 7-day window
     "checkSec": 300,          # how often to re-check limits while everyone is spent
-    "autoLaunch": True,       # open a window for the next account when it has none
     "handoffTimeoutSec": 900, # then the engine writes the handoff itself
     "chain": [],              # [{"id": "1", "on": true}, ...] in handoff order
     "main": None,             # {"acc", "pid", "cwd"} - relay mode
@@ -118,7 +116,6 @@ DEFAULT_STATE = {
     "phaseAt": 0,
     "expect": None,           # handoff file the main window was asked to write
     "ready": None,            # handoff file waiting for a new owner
-    "launch": None,           # {"acc", "cwd", "known", "until"} while a window opens
     "lastCheck": 0,
     "current": None,          # backup of the handoff now being worked on
     "appAccount": None,       # which account the Claude desktop app is logged into
@@ -138,6 +135,11 @@ def load_state():
             s.update(json.load(f))
     except (OSError, ValueError):
         pass
+    # Rainbow Flow never opens windows of its own; drop what older versions saved.
+    s.pop("autoLaunch", None)
+    s.pop("launch", None)
+    if s.get("phase") == "launching":
+        s["phase"] = "ready"
     STATE.clear()
     STATE.update(s)
 
@@ -283,10 +285,19 @@ def transcript_of(acc_dir, session_id):
     return None
 
 
+def is_claude(pid):
+    """The pid still belongs to Claude Code (not a reused pid of a closed window)."""
+    try:
+        r = subprocess.run(["/bin/ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True, timeout=3)
+    except Exception:
+        return True
+    return "claude" in os.path.basename(r.stdout.strip()).lower()
+
+
 def windows():
-    """Every live interactive Claude Code session of every account."""
+    """Every open interactive Claude Code window of every account, however long
+    it has been idle."""
     res = []
-    cutoff = (now() - 12 * 3600) * 1000
     for acc in accounts():
         for path in glob.glob(os.path.join(acc["dir"], "sessions", "*.json")):
             try:
@@ -299,7 +310,7 @@ def windows():
                 continue
             if s.get("kind", "interactive") != "interactive":
                 continue
-            if isinstance(s.get("updatedAt"), (int, float)) and s["updatedAt"] < cutoff:
+            if not is_claude(pid):
                 continue
             tty = tty_of(pid)
             if not tty:
@@ -326,7 +337,7 @@ def windows():
 
 
 # ---------- the Claude desktop app ----------
-# The Rainbow Relay window app reads and types into the Claude app through
+# The Rainbow Flow window app reads and types into the Claude app through
 # Accessibility (window/claudeapp.swift) and reports here every 2 s.
 
 APP_LOCK = threading.Lock()
@@ -336,7 +347,7 @@ PEEK_SEC = 20   # how often to switch to the app's desktop while an answer is aw
 
 
 def app_awaited():
-    """Rainbow Relay is waiting for the app to answer something."""
+    """Rainbow Flow is waiting for the app to answer something."""
     if any(t["status"] == "sent" and t.get("worker") == "app" for t in STATE["tasks"].values()):
         return True
     main = STATE.get("main") or {}
@@ -402,7 +413,7 @@ def app_type(text, timeout=30):
         time.sleep(0.2)
     with APP_LOCK:
         APP["queue"] = [c for c in APP["queue"] if c["id"] != cid]
-    log("the Claude app did not answer (is Rainbow Relay.app running?)", "error")
+    log("the Claude app did not answer (is Rainbow Flow.app running?)", "error")
     return False
 
 
@@ -513,59 +524,6 @@ def type_into(w, text):
     return True
 
 
-OPEN_ITERM = r'''
-on run argv
-  set cmd to item 1 of argv
-  set winTitle to item 2 of argv
-  tell application id "com.googlecode.iterm2"
-    set w to (create window with default profile)
-    tell current session of w
-      set name to winTitle
-      write text cmd
-    end tell
-  end tell
-end run
-'''
-
-OPEN_TERMINAL = r'''
-on run argv
-  tell application "Terminal"
-    set t to do script (item 1 of argv)
-    set custom title of t to (item 2 of argv)
-  end tell
-end run
-'''
-
-
-def open_window(acc, cwd):
-    cwd = cwd if os.path.isdir(cwd or "") else HOME
-    cmd = "clear; cd %s && " % shlex.quote(cwd)
-    cmd += "unset CLAUDE_CONFIG_DIR; claude" if acc["isDefault"] else \
-        "export CLAUDE_CONFIG_DIR=%s; claude" % shlex.quote(acc["dir"])
-    try:
-        r = subprocess.run(["/usr/bin/osascript", "-e", OPEN_ITERM if HAS_ITERM else OPEN_TERMINAL,
-                            cmd, "Claude · " + acc["label"]], capture_output=True, text=True, timeout=20)
-        if r.returncode != 0:
-            log("could not open a window for %s: %s" % (acc["label"], r.stderr.strip()), "error")
-            return False
-    except Exception as e:
-        log("could not open a window for %s: %s" % (acc["label"], e), "error")
-        return False
-    return True
-
-
-def paint(w):
-    color = (USAGE.get(w["acc"]) or {}).get("color")
-    if not color or color == "default":
-        return
-    try:
-        urllib.request.urlopen(urllib.request.Request(
-            rainbow_url("/api/color?id=%s&name=%s&pid=%d" % (w["acc"], color, w["pid"])),
-            method="POST", data=b""), timeout=10)
-    except Exception:
-        pass
-
-
 # ---------- transcripts ----------
 
 def read_entries(path, max_bytes=1_500_000):
@@ -664,12 +622,12 @@ def ask_handoff(w, reason):
     pct = used(w["acc"])
     why = reason if reason else "лимит аккаунта %s%%" % (int(pct) if pct is not None else "?")
     if is_app(w):
-        text = ("[RR HANDOFF] Rainbow Relay: %s. Работу продолжит другой Claude, он не видит этот чат. "
+        text = ("[RR HANDOFF] Rainbow Flow: %s. Работу продолжит другой Claude, он не видит этот чат. "
                 "Напиши в ответе полный контекст работы строго по шаблону ниже, последней строкой %s. "
                 "Больше ничего не делай.\n\n%s" % (why, END_MARK, read_protocol("HANDOFF.md")))
     else:
         text = None
-    text = text or ("[RR HANDOFF] Rainbow Relay: %s. Работу продолжит другой Claude. "
+    text = text or ("[RR HANDOFF] Rainbow Flow: %s. Работу продолжит другой Claude. "
             "Закончи текущее действие и новых не начинай. Затем прочитай %s и строго по этому шаблону "
             "запиши полный контекст работы в файл %s (последней строкой %s). "
             "Когда файл записан — остановись и больше ничего не делай."
@@ -720,7 +678,7 @@ def auto_handoff(w_ref, why):
         tpath = transcript_of(acc["dir"], STATE["main"]["sessionId"])
     cwd = (STATE.get("main") or {}).get("cwd") or HOME
     lines = ["# Авто-передача: Claude не успел записать контекст", "",
-             "Записано Rainbow Relay, потому что %s." % why, "",
+             "Записано Rainbow Flow, потому что %s." % why, "",
              "- Рабочая папка: `%s`" % cwd,
              "- Аккаунт, который работал: %s" % (acc["label"] if acc else "?"),
              "- Полная история прошлой сессии (JSONL): `%s`" % (tpath or "не найдена"), "",
@@ -770,12 +728,12 @@ def feed(w, ready):
                 body = f.read().replace(END_MARK, "").strip()
         except OSError:
             body = ""
-        text = ("[RR CONTINUE] Rainbow Relay: ты продолжаешь работу другого Claude (%s), у которого кончился лимит. "
+        text = ("[RR CONTINUE] Rainbow Flow: ты продолжаешь работу другого Claude (%s), у которого кончился лимит. "
                 "Ниже полный контекст: задача, что сделано и следующие шаги. Продолжи с места остановки, "
                 "как свою задачу; пользователь тот же.\n\n%s" % (prev["label"] if prev else "?", body))
     else:
         text = None
-    text = text or ("[RR CONTINUE] Rainbow Relay: ты продолжаешь работу другого Claude (%s), у которого кончился лимит. "
+    text = text or ("[RR CONTINUE] Rainbow Flow: ты продолжаешь работу другого Claude (%s), у которого кончился лимит. "
             "Прочитай %s — там задача, рабочая папка, что сделано и следующие шаги. "
             "Продолжи с места остановки, как свою задачу; пользователь тот же. "
             "Если тебя снова попросят записать контекст — делай это так же, по шаблону %s."
@@ -872,7 +830,7 @@ def relay_tick(wins):
             refresh_usage(force=True)
         cwd = STATE["main"].get("cwd")
         cands = next_accounts(STATE["main"]["acc"])
-        # First an idle window of an account with room, in chain order...
+        # Only windows the user opened: the first idle one of an account with room, in chain order.
         for acc_id in cands:
             w = free_window(wins, acc_id, cwd, exclude_pid=STATE["main"]["pid"])
             if not w and acc_id == STATE["main"]["acc"] and main and win_state(main) == "idle":
@@ -880,40 +838,16 @@ def relay_tick(wins):
             if w:
                 feed(w, STATE["ready"])
                 return
-        # ...then a new window for an account that has none open.
-        for acc_id in cands:
-            acc = acc_by_id(acc_id)
-            if STATE["autoLaunch"] and acc and not any(x["acc"] == acc_id for x in wins):
-                if open_window(acc, cwd):
-                    STATE["launch"] = {"acc": acc_id, "until": now() + 180}
-                    set_phase("launching")
-                    log("opening a new %s window in %s" % (acc["label"], cwd))
-                return
         if phase != "waiting":
             set_phase("waiting")
             STATE["lastCheck"] = now()
             if cands:
-                log("%s has room, but every window is busy — waiting"
+                log("%s has room, but no idle open window — waiting (open one or let one finish)"
                     % ", ".join(acc_by_id(i)["label"] for i in cands if acc_by_id(i)), "warn")
             else:
                 log("every account in the chain is out of limit — waiting for a reset (checking every %d min)"
                     % (STATE["checkSec"] // 60), "warn")
         return
-
-    if phase == "launching":
-        L = STATE["launch"] or {}
-        fresh = [w for w in wins if w["acc"] == L.get("acc") and w["since"] > STATE["phaseAt"] - 5]
-        if fresh:
-            w = fresh[0]
-            if win_state(w) == "idle" and now() - w["since"] > 1.5:
-                paint(w)
-                time.sleep(1.0)
-                feed(w, STATE["ready"])
-                STATE["launch"] = None
-        elif now() > L.get("until", 0):
-            log("the new window never started (waiting on \"trust this folder\"?)", "warn")
-            STATE["launch"] = None
-            set_phase("ready")
 
 
 # ---------- orchestrator mode ----------
@@ -974,12 +908,12 @@ def send_task(t, w):
     if is_app(w):
         with open(t["file"], encoding="utf-8") as f:
             body = f.read().split("\n---\n")[0].strip()
-        text = ("[RR TASK %s] Задача от оркестратора Rainbow Relay (другое окно Claude). "
+        text = ("[RR TASK %s] Задача от оркестратора Rainbow Flow (другое окно Claude). "
                 "Выполни её и напиши итог прямо в ответе: что сделано, что не получилось, вопросы. "
                 "Файлов для итога не создавай.\n\n%s" % (t["id"], body))
     else:
         text = None
-    text = text or ("[RR TASK %s] Задача от оркестратора Rainbow Relay. Прочитай %s и выполни. "
+    text = text or ("[RR TASK %s] Задача от оркестратора Rainbow Flow. Прочитай %s и выполни. "
             "Итог запиши в %s (последней строкой %s). Правила исполнителя: %s"
             % (t["id"], t["file"], result, DONE_MARK, os.path.join(PROTOCOL, "WORKER.md")))
     count_before = w.get("count", 0)
@@ -1012,7 +946,7 @@ def create_task(target, text, title, wins):
 def capture_result(t, w, why):
     text = answer_of(w)
     with open(t["result"], "w", encoding="utf-8") as f:
-        f.write("# Итог %s (собран Rainbow Relay: %s)\n\n%s\n\n%s\n"
+        f.write("# Итог %s (собран Rainbow Flow: %s)\n\n%s\n\n%s\n"
                 % (t["id"], why, text or "_ответа в истории не нашлось_", DONE_MARK))
 
 
@@ -1084,7 +1018,7 @@ def start_orchestrator(brain_key, task, wins):
     pool = workers(wins)
     names = ", ".join("%s (id %s)" % (w["label"], w["short"]) for w in pool) or "пока нет"
     goal = task.strip() or "её даст пользователь прямо в этом окне (если уже работаешь над задачей — это она). Разбивай работу на части и раздавай исполнителям"
-    text = ("[RR ORCHESTRATOR] Ты — оркестратор Rainbow Relay. Сначала прочитай %s: там роль и команда rr. "
+    text = ("[RR ORCHESTRATOR] Ты — оркестратор Rainbow Flow. Сначала прочитай %s: там роль и команда rr. "
             "Исполнители сейчас: %s. Задача: %s"
             % (os.path.join(PROTOCOL, "ORCHESTRATOR.md"), names, goal))
     ok = type_into(brain, text)
@@ -1138,7 +1072,7 @@ def public_state():
         tasks = sorted(STATE["tasks"].values(), key=lambda t: -t["createdAt"])[:12]
         return {
             "mode": STATE["mode"], "phase": STATE["phase"], "phaseAt": STATE["phaseAt"],
-            "threshold": STATE["threshold"], "checkSec": STATE["checkSec"], "autoLaunch": STATE["autoLaunch"],
+            "threshold": STATE["threshold"], "checkSec": STATE["checkSec"],
             "chain": STATE["chain"], "main": STATE.get("main"), "brain": STATE.get("brain"),
             "current": STATE.get("current"), "ready": STATE.get("ready"), "lastCheck": STATE["lastCheck"],
             "accounts": accs, "windows": ws, "usageAt": USAGE_AT[0],
@@ -1233,8 +1167,6 @@ class Handler(BaseHTTPRequestHandler):
                         STATE["checkSec"] = max(60, min(3600, int(b["checkSec"])))
                     if "appAccount" in b and acc_by_id(str(b["appAccount"])):
                         STATE["appAccount"] = str(b["appAccount"])
-                    if "autoLaunch" in b:
-                        STATE["autoLaunch"] = bool(b["autoLaunch"])
                     save_state()
                 return self.reply({"ok": True})
             if p == "/api/handoff-now" and method == "POST":
@@ -1250,7 +1182,7 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     if STATE.get("ready") and os.path.exists(STATE["ready"]):
                         os.replace(STATE["ready"], os.path.join(BACKUPS, "%s_отменено_%s" % (stamp(), os.path.basename(STATE["ready"]))))
-                    STATE["expect"] = STATE["ready"] = STATE["launch"] = None
+                    STATE["expect"] = STATE["ready"] = None
                     set_phase("working" if STATE.get("main") else "idle")
                     log("handoff cancelled", "mode")
                     save_state()
@@ -1346,7 +1278,7 @@ def main():
     refresh_usage()
     threading.Thread(target=engine, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    log("Rainbow Relay started on port %d" % PORT)
+    log("Rainbow Flow started on port %d" % PORT)
     srv.serve_forever()
 
 

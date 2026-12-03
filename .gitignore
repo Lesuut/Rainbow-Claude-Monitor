@@ -30,3 +30,4 @@ sound.json
 
 # Personal notification clip, picked per machine by the Stop hook.
 sounds/
+usage-saved.json

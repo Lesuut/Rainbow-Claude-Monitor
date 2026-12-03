@@ -1,4 +1,4 @@
-// The Claude desktop app as one more window for Rainbow Relay.
+// The Claude desktop app as one more window for Rainbow Flow.
 //
 // The app is Electron: no AppleScript, no debug port (its fuses are off), so it
 // is driven through the Accessibility API. This window app does it, because
@@ -127,7 +127,7 @@ final class ClaudeAppAgent {
     // MARK: typing
 
     func send(_ text: String) -> String? {
-        guard AXIsProcessTrusted() else { return "Rainbow Relay has no Accessibility permission" }
+        guard AXIsProcessTrusted() else { return "Rainbow Flow has no Accessibility permission" }
         guard let (app, el) = appElement() else { return "Claude app is not running" }
         let front = NSWorkspace.shared.frontmostApplication
         var win = mainWindow(el)

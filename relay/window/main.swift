@@ -1,7 +1,7 @@
-// Rainbow Relay - the control window.
+// Rainbow Flow - the control window.
 //
 // A borderless Liquid Glass panel, built like the Rainbow Claude widget, that
-// shows relay.html from the local Rainbow Relay server (relay.py) in a
+// shows relay.html from the local Rainbow Flow server (relay.py) in a
 // transparent WKWebView. No Dock icon: the app lives in the menu bar.
 // The window moves on its own, independent of the Rainbow Claude widget.
 //
@@ -268,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func buildStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            let img = NSImage(systemSymbolName: "arrow.triangle.swap", accessibilityDescription: "Rainbow Relay")
+            let img = NSImage(systemSymbolName: "arrow.triangle.swap", accessibilityDescription: "Rainbow Flow")
             img?.isTemplate = true
             button.image = img
         }
@@ -308,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc func toggleGlass() { clearGlass.toggle() }
     @objc func showWidget() { panel.orderFrontRegardless() }
     @objc func reloadPage() { load() }
-    @objc func openData() { NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.rainbow-relay")) }
+    @objc func openData() { NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory() + "/.rainbow-flow")) }
     @objc func resetPosition() {
         let screen = NSScreen.main?.visibleFrame ?? .zero
         var f = panel.frame

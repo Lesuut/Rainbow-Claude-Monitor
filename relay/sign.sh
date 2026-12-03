@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Signs Rainbow Relay.app with a local self-signed certificate.
+# Signs Rainbow Flow.app with a local self-signed certificate.
 #
 # macOS ties the Accessibility permission to the app's code signature. With an
 # ad-hoc signature (codesign --sign -), every rebuild is a new app to macOS and
@@ -7,14 +7,14 @@
 # keeps the signature's identity stable, so the permission granted once survives
 # rebuilds and ./install.sh.
 #
-# The certificate "Rainbow Relay Local" is created once in the login keychain.
+# The certificate "Rainbow Flow Local" is created once in the login keychain.
 # It is not trusted system-wide and signs nothing else.
 #
-# Usage: ./sign.sh [path/to/Rainbow Relay.app]
+# Usage: ./sign.sh [path/to/Rainbow Flow.app]
 set -euo pipefail
 
-APP=${1:-"$HOME/Applications/Rainbow Relay.app"}
-NAME="Rainbow Relay Local"
+APP=${1:-"$HOME/Applications/Rainbow Flow.app"}
+NAME="Rainbow Flow Local"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 identity() {
@@ -36,7 +36,7 @@ if [[ -z "$(identity)" ]]; then
 fi
 
 HASH=$(identity)
-if [[ -n "$HASH" ]] && /usr/bin/codesign --force --sign "$HASH" --identifier com.rainbowrelay.window "$APP" 2>/dev/null; then
+if [[ -n "$HASH" ]] && /usr/bin/codesign --force --sign "$HASH" --identifier com.rainbowflow.window "$APP" 2>/dev/null; then
   print "    signed with \"$NAME\""
 else
   print "    could not sign with \"$NAME\"; using an ad-hoc signature (Accessibility must be re-granted after each rebuild)"
